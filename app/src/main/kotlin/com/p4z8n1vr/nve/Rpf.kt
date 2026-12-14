@@ -30,8 +30,28 @@ internal class Rpf(file: File) : Closeable {
                 verify(total==expected && inf.finished() && inf.bytesRead==packed,"Invalid DEFLATE payload")
             } } finally { inf.end() }
         }
+        const val EXTENDED_RESOURCE_SIZE = 0xffffffL
+
+        // RPF7 resource entries use a 24-bit size. For larger resources,
+        // the TOC contains the sentinel and four header bytes carry the
+        // actual stored length. The authoritative page flags stay in the TOC.
+        fun storedResourceHeader(header: ByteArray, size: Long): ByteArray {
+            verify(header.size == 16 && size in 17L..0xffffffffL,"Invalid resource header or size")
+            if (size < EXTENDED_RESOURCE_SIZE) return header
+            return header.copyOf().apply {
+                this[7] = size.toByte()
+                this[14] = (size ushr 8).toByte()
+                this[5] = (size ushr 16).toByte()
+                this[2] = (size ushr 24).toByte()
+            }
+        }
+
+        fun extendedResourceSize(header: ByteArray): Long =
+            u(header,7,1) or (u(header,14,1) shl 8) or
+                (u(header,5,1) shl 16) or (u(header,2,1) shl 24)
+
         fun resource(source: File): Pair<Long,Long> = RandomAccessFile(source,"r").use { f ->
-            verify(f.length() in 17L until 0xffffffL,"Unsupported RSC7 stored size: $source")
+            verify(f.length() in 17L..LIMIT,"Unsupported RSC7 stored size (${f.length()} bytes): $source")
             val h=read(f,0,16); val a=u(h,8,4); val b=u(h,12,4)
             verify(u(h,0,4)==0x37435352L && u(h,4,4)==((a ushr 28 shl 4) or (b ushr 28)),"RSC7 version/flags mismatch: $source")
             val expected=resourceSize(a)+resourceSize(b)
@@ -60,7 +80,11 @@ internal class Rpf(file: File) : Closeable {
                 Entry(name,d).apply {
                     if(d){ val f=u(t,p+8,4); val c=u(t,p+12,4); verify(f<=cnt && c<=cnt-f,"Directory range"); first=f.toInt();count=c.toInt() }
                     else { val off=u(t,p+5,3); resource=(off and 0x800000)!=0L;offset=(off and 0x7fffff)*512;packed=u(t,p+2,3);a=u(t,p+8,4);b=u(t,p+12,4);stored=if(resource||packed!=0L)packed else a
-                        if(resource && packed==0xffffffL){val s=read(input,offset,16);stored=(s[7].toLong() and 255) or ((s[14].toLong() and 255) shl 8) or ((s[5].toLong() and 255) shl 16) or ((s[2].toLong() and 255) shl 24);verify(stored>=0xffffff,"Invalid large resource")}
+                        if(resource && packed==EXTENDED_RESOURCE_SIZE){
+                            verify(offset>=align(toc) && offset<=length-16,"Extended resource header out of bounds: $name")
+                            stored=extendedResourceSize(read(input,offset,16))
+                            verify(stored>=EXTENDED_RESOURCE_SIZE,"Invalid large resource: $name")
+                        }
                         verify(offset<=length && stored<=length-offset && (stored==0L || offset>=align(toc)),"Entry out of bounds: $name")
                     }
                 }
@@ -114,7 +138,8 @@ internal class Rpf(file: File) : Closeable {
         val p=parent(target);val name=target.substringAfterLast('/');val old=p.children[key(name)];verify(old==null || !old.dir,"Cannot replace directory: $target")
         val e=Entry(old?.name?:name,false);e.payload=source;e.stored=source.length();verify(source.isFile && e.stored<=0xffffffffL,"Invalid payload: $source")
         val magic=if(e.stored>=4)RandomAccessFile(source,"r").use{u(read(it,0,4),0,4)}else 0L
-        if(magic==0x37435352L){verify(allowResources,"RSC7 import requires acknowledgment: $target");verify(old==null||old.resource,"Resource cannot overwrite binary: $target");val(a,b)=resource(source);e.resource=true;e.packed=e.stored;e.a=a;e.b=b
+        if(magic==0x37435352L){verify(allowResources,"RSC7 import requires acknowledgment: $target");verify(old==null||old.resource,"Resource cannot overwrite binary: $target");val(a,b)=resource(source);e.resource=true;e.packed=minOf(e.stored,EXTENDED_RESOURCE_SIZE);e.a=a;e.b=b
+            if(e.stored>=EXTENDED_RESOURCE_SIZE)log("EXTENDED RSC7 $target (${e.stored} bytes)")
             if(old!=null){verify(((old.a ushr 28 shl 4) or (old.b ushr 28))==((a ushr 28 shl 4) or (b ushr 28)),"Resource version mismatch: $target");if(old.a!=a||old.b!=b)log("WARN resource flags differ: $target")}
         }else{verify(old==null||!old.resource,"Missing RSC7 header: $target");if(name.endsWith(".rpf",true))Rpf(source).use{};verify(!Regex(".*\\.(ytd|ydd|ypt|ydr|yft)",RegexOption.IGNORE_CASE).matches(name),"Expected RSC7: $target");e.a=e.stored}
         p.children[key(name)]=e;log("${if(old==null)"ADD" else "REPLACE"} $target")
@@ -130,12 +155,35 @@ internal class Rpf(file: File) : Closeable {
         flat.forEachIndexed{i,e->if(!e.dir){verify(cursor<LIMIT && e.stored<=LIMIT-cursor,"RPF7 offset limit (~4 GiB)");dest[i]=cursor;put(table,i*16+5,cursor/512 or if(e.resource)0x800000L else 0L,3);cursor=align(cursor+e.stored)}}
         try { RandomAccessFile(output,"rw").use { out ->
             val h=ByteArray(16);put(h,0,MAGIC,4);put(h,4,flat.size.toLong(),4);put(h,8,names.size().toLong(),4);put(h,12,encryption,4);out.write(h);out.write(table);out.write(names.toByteArray())
-            flat.forEachIndexed{i,e->if(!e.dir){out.seek(dest[i]);val payload=e.payload;if(payload!=null)RandomAccessFile(payload,"r").use{src->verify(src.length()==e.stored,"Payload changed");copy(src,0,e.stored){b,n->out.write(b,0,n)}}else copy(input,e.offset,e.stored){b,n->out.write(b,0,n)}}};out.setLength(cursor);out.fd.sync()
+            flat.forEachIndexed{i,e->if(!e.dir){out.seek(dest[i]);val payload=e.payload;if(payload!=null)RandomAccessFile(payload,"r").use{src->verify(src.length()==e.stored,"Payload changed");if(e.resource && e.packed==EXTENDED_RESOURCE_SIZE){
+                    out.write(storedResourceHeader(read(src,0,16),e.stored))
+                    copy(src,16,e.stored-16){b,n->out.write(b,0,n)}
+                }else copy(src,0,e.stored){b,n->out.write(b,0,n)}}else copy(input,e.offset,e.stored){b,n->out.write(b,0,n)}}};out.setLength(cursor);out.fd.sync()
         };Rpf(output).use{r->verify(r.length==cursor,"Output size mismatch");verifyTree(root,r.root,r)} }catch(e:Exception){output.delete();throw e}
     }
     private fun verifyTree(a:Entry,b:Entry,result:Rpf){verify(a.dir==b.dir && a.name==b.name,"Output entry mismatch");if(a.dir){verify(a.children.keys==b.children.keys,"Output directory mismatch");a.children.forEach{(k,v)->verifyTree(v,b.children.getValue(k),result)};return}
         verify(a.resource==b.resource&&a.packed==b.packed&&a.stored==b.stored&&a.a==b.a&&a.b==b.b,"Output metadata mismatch: ${a.name}")
-        a.payload?.let{RandomAccessFile(it,"r").use{src->val x=ByteArray(65536);val y=ByteArray(65536);var left=a.stored;result.input.seek(b.offset);while(left>0){val n=minOf(left,x.size.toLong()).toInt();src.readFully(x,0,n);result.input.readFully(y,0,n);verify((0 until n).all{x[it]==y[it]},"Output payload mismatch: ${a.name}");left-=n}}}
+        a.payload?.let { payload ->
+            RandomAccessFile(payload,"r").use { src ->
+                verify(src.length()==a.stored,"Payload size changed: ${a.name}")
+                var left=a.stored
+                result.input.seek(b.offset)
+                if(a.resource && a.packed==EXTENDED_RESOURCE_SIZE){
+                    val expected=storedResourceHeader(read(src,0,16),a.stored)
+                    val actual=ByteArray(16);result.input.readFully(actual)
+                    verify(expected.contentEquals(actual) && extendedResourceSize(actual)==a.stored,
+                        "Extended RSC7 header mismatch: ${a.name}")
+                    left-=16
+                }
+                val x=ByteArray(65536);val y=ByteArray(65536)
+                while(left>0){
+                    val n=minOf(left,x.size.toLong()).toInt()
+                    src.readFully(x,0,n);result.input.readFully(y,0,n)
+                    verify((0 until n).all{x[it]==y[it]},"Output payload mismatch: ${a.name}")
+                    left-=n
+                }
+            }
+        }
     }
     override fun close(){input.close()}
 }
