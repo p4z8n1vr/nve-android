@@ -52,11 +52,68 @@ internal object Patcher {
         fun temp(prefix:String)=File.createTempFile(prefix,".tmp",work).also{temps.add(it)}
         try{Rpf(input).use{archive->
             for(a in plan.adds.values){val source=workspace.asset(a.source);if(a.target.endsWith(".rpf",true))log("WARN embedded RPF imported without internal platform conversion: ${a.target}");archive.add(a.target,source,resources,log)}
-            for((path,n) in plan.nested){val old=temp("nested-original");archive.extract(archive.find(path),old);val patched=temp("nested-patched");verify(patched.delete(),"Cannot reserve nested output");patchArchive(old,patched,n,workspace,work,"$logical/$path",registerDlc,resources,log,depth+1);archive.add(path,patched,resources,log)}
+            for ((path, n) in plan.nested) {
+                val childPath = "$logical/$path"
+                log("NESTED $childPath")
+                val old = temp("nested-original")
+                try {
+                    archive.extract(archive.find(path), old)
+                    inspectNestedArchive(old, childPath, workspace, log)
+                    val patched = temp("nested-patched")
+                    verify(patched.delete(), "Cannot reserve nested output")
+                    patchArchive(old, patched, n, workspace, work, childPath,
+                        registerDlc, resources, log, depth + 1)
+                    archive.add(path, patched, resources, log)
+                } catch (e: IOException) {
+                    throw IOException("Nested RPF $childPath: ${e.message}", e)
+                }
+            }
             if(registerDlc && plan.registrations.isNotEmpty()){val target="common/data/dlclist.xml";val src=temp("dlclist");val dst=temp("dlclist-new");archive.extract(archive.find(target),src);verify(src.length()<2*1024*1024,"dlclist too large");dst.writeText(register(src.readText(),plan.registrations));archive.add(target,dst,false,log)}
             archive.write(output)
         }}finally{temps.forEach{it.delete()}}
     }
+    // A complete encrypted child can be imported opaquely, but an archive
+    // whose contents must be modified requires a readable directory table.
+    // Retain the original child outside the disposable work directory.
+    private fun inspectNestedArchive(source: File, logical: String, workspace: Workspace,
+                                     log: (String) -> Unit) {
+        val header = RandomAccessFile(source, "r").use { f ->
+            verify(f.length() >= 16, "Truncated RPF7: $logical")
+            Rpf.read(f, 0, 16)
+        }
+        verify(Rpf.u(header, 0, 4) == Rpf.MAGIC, "Not RPF7: $logical")
+        val count = Rpf.u(header, 4, 4)
+        val names = Rpf.u(header, 8, 4)
+        val mode = Rpf.u(header, 12, 4)
+        val label = when (mode) {
+            0L -> "NONE"
+            Rpf.OPEN -> "OPEN"
+            0x0ffffff9L -> "AES"
+            0x0fefffffL -> "NG"
+            else -> "UNKNOWN"
+        }
+        val hex = "0x" + mode.toString(16).padStart(8, '0')
+        log("NESTED HEADER $logical: mode=$label ($hex), size=${source.length()}, entries=$count, names=$names")
+        verify(count > 0 && 16L + count * 16L + names <= source.length() &&
+            16L + count * 16L + names <= Rpf.MAX_TOC, "Invalid nested TOC bounds: $logical")
+        if (mode == 0L || mode == Rpf.OPEN) return
+        val relative = safePath(logical, leading = false)
+        // Keep the real basename: NG archive keys depend on name and size.
+        val retained = contained(workspace.output, ".diagnostics/$relative")
+        verify(retained.parentFile!!.isDirectory || retained.parentFile!!.mkdirs(),
+            "Cannot create diagnostics directory")
+        verify(!retained.exists(), "Diagnostics file already exists: $retained")
+        try {
+            source.copyTo(retained, overwrite = false)
+            verify(retained.length() == source.length(), "Diagnostics copy size mismatch")
+        } catch (e: Exception) {
+            retained.delete()
+            throw e
+        }
+        log("BLOCKED ORIGINAL SAVED: ${retained.absolutePath}")
+        throw IOException("Editable RPF requires a readable TOC: $logical ($label $hex). Original retained in output/.diagnostics; no entries skipped.")
+    }
+
     fun register(original:String,names:Set<String>):String {
         val root=parseXml(original.byteInputStream());val paths=root.getElementsByTagName("Paths");verify(paths.length==1,"Expected one Paths element")
         val existing=(paths.item(0) as Element).elements().filter{it.tagName=="Item"}.map{key(it.textContent.trim())}.toMutableSet()
