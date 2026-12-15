@@ -6,7 +6,9 @@ import java.util.zip.ZipFile
 
 internal class Workspace(val root: File) {
     val input = File(root,"input"); val output = File(root,"output"); val mod = File(root,"mod")
-    fun initialize() { for (f in listOf(root,input,output)) verify(f.isDirectory || f.mkdirs(),"Cannot create $f") }
+    private val localNgKeys by lazy { NgKeys.load(root) }
+    fun ngKeys(): NgKeys? = localNgKeys
+    fun initialize() { for (f in listOf(root,input,output,contained(root,"lib"))) verify(f.isDirectory || f.mkdirs(),"Cannot create $f") }
     fun installers(): List<File> = root.listFiles()?.filter { it.isFile && it.extension.equals("oiv",true) }?.sortedBy { it.name } ?: emptyList()
     fun mapping(oiv: File): Mapping = ZipFile(oiv).use { zip ->
         val assembly = zip.entries().asSequence().filter { !it.isDirectory && it.name.equals("assembly.xml",true) }.toList()

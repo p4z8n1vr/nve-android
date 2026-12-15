@@ -5,8 +5,9 @@ import java.util.ArrayDeque
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
-/** RPF7 OPEN/NONE repacker. Resource structure is checked, not platform compatibility. */
-internal class Rpf(file: File) : Closeable {
+/** RPF7 reader; edited NG archives are written OPEN when file payloads are plain. */
+internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
+                   private val archiveName: String = file.name) : Closeable {
     companion object {
         const val MAGIC = 0x52504637L; const val OPEN = 0x4e45504fL; const val DIR = 0x7fffff00L
         const val LIMIT = 0x7fffffL * 512; const val MAX_TOC = 32 * 1024 * 1024
@@ -93,14 +94,22 @@ internal class Rpf(file: File) : Closeable {
         var resource=false; var offset=0L; var stored=0L; var packed=0L; var a=0L; var b=0L; var first=0; var count=0
         val children=linkedMapOf<String,Entry>(); var payload:File?=null
     }
-    val input=RandomAccessFile(file,"r"); val length=input.length(); val encryption:Long; val root:Entry
+    val input=RandomAccessFile(file,"r"); val length=input.length(); val encryption:Long; val sourceEncryption:Long; val root:Entry
     init {
         try {
             val h=read(input,0,16); verify(u(h,0,4)==MAGIC,"Not RPF7: $file")
-            val cnt=u(h,4,4); val namesLen=u(h,8,4); encryption=u(h,12,4)
-            verify(encryption==OPEN || encryption==0L,"Encrypted/unsupported TOC: $file")
-            val toc=16+cnt*16+namesLen; verify(cnt>0 && toc<=length && toc<=MAX_TOC,"Invalid RPF TOC")
+            val cnt=u(h,4,4); val namesLen=u(h,8,4); sourceEncryption=u(h,12,4)
+            val toc=16+cnt*16+namesLen; verify(cnt>0 && namesLen>0 && toc<=length && toc<=MAX_TOC,"Invalid RPF TOC")
+            verify(sourceEncryption==OPEN || sourceEncryption==0L || sourceEncryption==NgKeys.MODE,
+                "Encrypted/unsupported TOC: $archiveName (0x${sourceEncryption.toString(16)})")
+            encryption=if(sourceEncryption==NgKeys.MODE) OPEN else sourceEncryption
             val t=read(input,16,(cnt*16).toInt()); val names=read(input,16+cnt*16,namesLen.toInt())
+            if(sourceEncryption==NgKeys.MODE) {
+                val material=ngKeys() ?: throw IOException("Fuzzy library required: place libgtav.so in NVE-Android/lib/ ($archiveName)")
+                material.decrypt(t,archiveName,length)
+                material.decrypt(names,archiveName,length)
+                verify(u(t,4,4)==DIR,"NG TOC decryption failed: $archiveName (wrong keys or archive identity)")
+            }
             val entries=Array(cnt.toInt()) { i ->
                 val p=i*16; val d=u(t,p+4,4)==DIR; val no=u(t,p,if(d)4 else 2)
                 verify(no<names.size,"Name offset out of range"); var end=no.toInt(); while(end<names.size && names[end]!=0.toByte())end++
@@ -122,6 +131,29 @@ internal class Rpf(file: File) : Closeable {
             val q=ArrayDeque<Entry>();q.add(root);var visited=1
             while(q.isNotEmpty()){val e=q.remove();for(j in e.first until e.first+e.count){val c=entries[j];verify(!seen[j] && e.children.putIfAbsent(key(c.name),c)==null,"Duplicate/cyclic entry");seen[j]=true;visited++;if(c.dir)q.add(c)}}
             verify(visited==entries.size,"Unreachable entries")
+            if(sourceEncryption==NgKeys.MODE) {
+                // Do not silently relabel encrypted file payloads as plain.
+                val encrypted=entries.firstOrNull { !it.dir &&
+                    ((!it.resource && it.b!=0L) || (it.resource && it.name.endsWith(".ysc",true))) }
+                verify(encrypted==null,"NG encrypted file payload not supported: $archiveName/${encrypted?.name}")
+                // Fuzzy may use non-RSC7 internal resource headers. The TOC
+                // flags are authoritative. Validate the stream after 16 bytes
+                // before preserving it in an OPEN archive.
+                for (e in entries) if (e.resource) {
+                    verify(e.stored>=17,"Truncated NG resource: $archiveName/${e.name}")
+                    val expected=resourceSize(e.a)+resourceSize(e.b)
+                    verify(resourceSize(e.a)>0 && expected<=512L*1024*1024,
+                        "Unsupported NG resource pages: $archiveName/${e.name}")
+                    input.seek(e.offset+16)
+                    val bounded=object:InputStream(){
+                        var left=e.stored-16
+                        override fun read():Int { if(left==0L)return -1; val b=input.read(); if(b<0)throw EOFException();left--;return b }
+                        override fun read(b:ByteArray,off:Int,len:Int):Int { if(len==0)return 0;if(left==0L)return -1; val n=input.read(b,off,minOf(left,len.toLong()).toInt());if(n<0)throw EOFException();left-=n;return n }
+                    }
+                    try { inflate(bounded,e.stored-16,expected,null) }
+                    catch(ex:IOException){throw IOException("NG resource payload not plain: $archiveName/${e.name}: ${ex.message}",ex)}
+                }
+            }
         } catch(e:Exception){input.close();throw e}
     }
     /** Rename exact directory components, without touching files or their payloads.
@@ -192,6 +224,16 @@ internal class Rpf(file: File) : Closeable {
     }
     private fun verifyTree(a:Entry,b:Entry,result:Rpf){verify(a.dir==b.dir && a.name==b.name,"Output entry mismatch");if(a.dir){verify(a.children.keys==b.children.keys,"Output directory mismatch");a.children.forEach{(k,v)->verifyTree(v,b.children.getValue(k),result)};return}
         verify(a.resource==b.resource&&a.packed==b.packed&&a.stored==b.stored&&a.a==b.a&&a.b==b.b,"Output metadata mismatch: ${a.name}")
+        if(sourceEncryption==NgKeys.MODE && a.payload==null) {
+            val expected=ByteArray(65536); val actual=ByteArray(65536)
+            input.seek(a.offset); result.input.seek(b.offset); var left=a.stored
+            while(left>0) {
+                val n=minOf(left,expected.size.toLong()).toInt()
+                input.readFully(expected,0,n); result.input.readFully(actual,0,n)
+                verify((0 until n).all { expected[it]==actual[it] },"Unchanged NG payload mismatch: ${a.name}")
+                left-=n
+            }
+        }
         a.payload?.let { payload ->
             RandomAccessFile(payload,"r").use { src ->
                 verify(src.length()==a.stored,"Payload size changed: ${a.name}")
