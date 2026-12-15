@@ -50,6 +50,35 @@ internal class Rpf(file: File) : Closeable {
             u(header,7,1) or (u(header,14,1) shl 8) or
                 (u(header,5,1) shl 16) or (u(header,2,1) shl 24)
 
+        // A complete RPF replacement does not need a readable child TOC.
+        // Keep AES/NG archives byte-for-byte intact; never use this path to
+        // edit an encrypted archive. OPEN/NONE still receive full validation.
+        fun validateArchivePayload(source: File, target: String, log: (String) -> Unit, storedName: String) {
+            val encryption = RandomAccessFile(source, "r").use { f ->
+                verify(f.length() >= 16, "Truncated embedded RPF7: $source")
+                val h = read(f, 0, 16)
+                verify(u(h, 0, 4) == MAGIC, "Not RPF7: $source")
+                val count = u(h, 4, 4)
+                val names = u(h, 8, 4)
+                val toc = 16L + count * 16L + names
+                verify(count > 0 && names > 0 && toc <= f.length() && toc <= MAX_TOC,
+                    "Invalid embedded RPF7 TOC bounds: $source")
+                u(h, 12, 4)
+            }
+            when (encryption) {
+                OPEN, 0L -> Rpf(source).use { }
+                0x0ffffff9L, 0x0fefffffL -> {
+                    if (encryption == 0x0fefffffL) {
+                        verify(source.name == storedName,
+                            "Cannot rename an opaque NG archive: $source -> $target")
+                    }
+                    val mode = if (encryption == 0x0ffffff9L) "AES" else "NG"
+                    log("WARN opaque $mode RPF7 import: $target (TOC not decrypted; runtime unverified)")
+                }
+                else -> throw IOException("Unsupported embedded RPF7 encryption 0x${encryption.toString(16)}: $source")
+            }
+        }
+
         fun resource(source: File): Pair<Long,Long> = RandomAccessFile(source,"r").use { f ->
             verify(f.length() in 17L..LIMIT,"Unsupported RSC7 stored size (${f.length()} bytes): $source")
             val h=read(f,0,16); val a=u(h,8,4); val b=u(h,12,4)
@@ -141,7 +170,7 @@ internal class Rpf(file: File) : Closeable {
         if(magic==0x37435352L){verify(allowResources,"RSC7 import requires acknowledgment: $target");verify(old==null||old.resource,"Resource cannot overwrite binary: $target");val(a,b)=resource(source);e.resource=true;e.packed=minOf(e.stored,EXTENDED_RESOURCE_SIZE);e.a=a;e.b=b
             if(e.stored>=EXTENDED_RESOURCE_SIZE)log("EXTENDED RSC7 $target (${e.stored} bytes)")
             if(old!=null){verify(((old.a ushr 28 shl 4) or (old.b ushr 28))==((a ushr 28 shl 4) or (b ushr 28)),"Resource version mismatch: $target");if(old.a!=a||old.b!=b)log("WARN resource flags differ: $target")}
-        }else{verify(old==null||!old.resource,"Missing RSC7 header: $target");if(name.endsWith(".rpf",true))Rpf(source).use{};verify(!Regex(".*\\.(ytd|ydd|ypt|ydr|yft)",RegexOption.IGNORE_CASE).matches(name),"Expected RSC7: $target");e.a=e.stored}
+        }else{verify(old==null||!old.resource,"Missing RSC7 header: $target");if(name.endsWith(".rpf",true))validateArchivePayload(source,target,log,e.name);verify(!Regex(".*\\.(ytd|ydd|ypt|ydr|yft)",RegexOption.IGNORE_CASE).matches(name),"Expected RSC7: $target");e.a=e.stored}
         p.children[key(name)]=e;log("${if(old==null)"ADD" else "REPLACE"} $target")
     }
     fun write(output:File){
