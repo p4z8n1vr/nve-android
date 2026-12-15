@@ -184,6 +184,35 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
     }
     fun find(path:String):Entry? { var e=root;for(s in path.split('/')){if(!e.dir)return null;e=e.children[key(s)]?:return null};return e }
     private fun parent(path:String):Entry {var e=root;for(n in safePath(path).split('/').dropLast(1)){e=e.children.getOrPut(key(n)){Entry(n,true)};verify(e.dir,"File blocks directory: $path")};return e}
+    // Decode only bounded original compatibility XML/META payloads.
+    // Normal extraction remains strict; unrelated encrypted entries stay opaque.
+    fun extractCompatibilityBinary(entry: Entry, decoded: File, log: (String) -> Unit) {
+        verify(!entry.dir && !entry.resource && entry.payload == null,
+            "Expected original binary entry: ${entry.name}")
+        val limit = 4L * 1024 * 1024
+        verify(entry.a in 1L..limit && entry.stored in 1L..limit,
+            "Compatibility binary size out of bounds: ${entry.name}")
+        verify(!decoded.exists(), "Compatibility output already exists")
+        val bytes = read(input, entry.offset, entry.stored.toInt())
+        when (entry.b) {
+            0L -> Unit
+            NgKeys.MODE -> {
+                verify(entry.packed != 0L, "Unexpected uncompressed NG binary: ${entry.name}")
+                val material = ngKeys() ?: throw IOException("Fuzzy library required for NG compatibility binary: ${entry.name}")
+                material.decrypt(bytes, entry.name, entry.a)
+            }
+            else -> throw IOException("Unsupported binary encryption 0x${entry.b.toString(16)}: ${entry.name}")
+        }
+        try {
+            decoded.outputStream().buffered().use { out ->
+                if (entry.packed == 0L) {
+                    verify(bytes.size.toLong() == entry.a, "Binary size mismatch")
+                    out.write(bytes)
+                } else inflate(bytes.inputStream(), entry.stored, entry.a, out)
+            }
+            if (entry.b == NgKeys.MODE) log("NG BINARY DECRYPTED: ${entry.name}")
+        } catch (ex: Exception) { decoded.delete(); throw ex }
+    }
     fun extract(entry:Entry?,output:File){val e=entry?:throw IOException("Missing binary entry");verify(!e.dir&&!e.resource&&e.b==0L,"Expected plain binary entry: ${e.name}")
         output.outputStream().buffered().use { out ->
             val payload=e.payload
