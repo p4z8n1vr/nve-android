@@ -12,6 +12,18 @@ android {
         versionCode = 1
         versionName = "0.1.0-dev"
     }
+    buildTypes {
+        getByName("debug") {
+            externalNativeBuild {
+                cmake { arguments.add("-DNVE_STRIP_RELEASE=OFF") }
+            }
+        }
+        getByName("release") {
+            externalNativeBuild {
+                cmake { arguments.add("-DNVE_STRIP_RELEASE=ON") }
+            }
+        }
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -24,3 +36,9 @@ android {
     }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.jniLibs.keepDebugSymbols.add("**/libnve.so")
+    }
+}

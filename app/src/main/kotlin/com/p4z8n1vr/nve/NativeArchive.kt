@@ -12,6 +12,19 @@ internal object NativeArchive {
 
     private val loaded by lazy { System.loadLibrary("nve") }
 
+    private external fun codec(op: Int, bytes: ByteArray, fields: LongArray, arg: Long, extra: Long)
+
+    fun metadata(op: Int, bytes: ByteArray, arg: Long = 0, extra: Long = 0,
+                 fields: LongArray = LongArray(3)): LongArray {
+        try {
+            loaded
+            codec(op, bytes, fields, arg, extra)
+            return fields
+        } catch (e: LinkageError) {
+            throw IOException("Native RPF7 codec unavailable: ${e.message}", e)
+        }
+    }
+
     private external fun process(mode: Int, src: Int, from: Long, dst: Int,
                                  to: Long, stored: Long, expanded: Long)
 

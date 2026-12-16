@@ -13,12 +13,8 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         const val LIMIT = 0x7fffffL * 512; const val MAX_TOC = 32 * 1024 * 1024
         fun align(n: Long) = (n + 511) and -512L
         fun u(b: ByteArray, p: Int, n: Int): Long = (0 until n).fold(0L) { v, i -> v or ((b[p+i].toLong() and 255) shl (8*i)) }
-        fun put(b: ByteArray, p: Int, v: Long, n: Int) { repeat(n) { b[p+it] = (v ushr (8*it)).toByte() } }
         fun read(f: RandomAccessFile, pos: Long, n: Int) = ByteArray(n).also { f.seek(pos); f.readFully(it) }
-        fun resourceSize(flags: Long): Long {
-            val shifts = intArrayOf(27,26,25,24,17,11,7,5,4); val masks = intArrayOf(1,1,1,1,127,63,15,3,1)
-            return shifts.indices.sumOf { ((flags shr shifts[it]) and masks[it].toLong()) shl it } * (512L shl (flags and 15).toInt())
-        }
+        fun resourceSize(flags: Long) = NativeArchive.metadata(3, ByteArray(16), flags)[0]
         private fun inflate(stream: InputStream, packed: Long, expected: Long, out: OutputStream?) {
             val inf = Inflater(true)
             try { InflaterInputStream(stream,inf).use { z ->
@@ -32,20 +28,10 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         // RPF7 resource entries use a 24-bit size. For larger resources,
         // the TOC contains the sentinel and four header bytes carry the
         // actual stored length. The authoritative page flags stay in the TOC.
-        fun storedResourceHeader(header: ByteArray, size: Long): ByteArray {
-            verify(header.size == 16 && size in 17L..0xffffffffL,"Invalid resource header or size")
-            if (size < EXTENDED_RESOURCE_SIZE) return header
-            return header.copyOf().apply {
-                this[7] = size.toByte()
-                this[14] = (size ushr 8).toByte()
-                this[5] = (size ushr 16).toByte()
-                this[2] = (size ushr 24).toByte()
-            }
-        }
+        fun storedResourceHeader(header: ByteArray, size: Long) =
+            header.copyOf().also { NativeArchive.metadata(5, it, size) }
 
-        fun extendedResourceSize(header: ByteArray): Long =
-            u(header,7,1) or (u(header,14,1) shl 8) or
-                (u(header,5,1) shl 16) or (u(header,2,1) shl 24)
+        fun extendedResourceSize(header: ByteArray) = NativeArchive.metadata(4, header)[0]
 
         // A complete RPF replacement does not need a readable child TOC.
         // Keep AES/NG archives byte-for-byte intact; never use this path to
@@ -53,14 +39,7 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         fun validateArchivePayload(source: File, target: String, log: (String) -> Unit, storedName: String) {
             val encryption = RandomAccessFile(source, "r").use { f ->
                 verify(f.length() >= 16, "Truncated embedded RPF7: $source")
-                val h = read(f, 0, 16)
-                verify(u(h, 0, 4) == MAGIC, "Not RPF7: $source")
-                val count = u(h, 4, 4)
-                val names = u(h, 8, 4)
-                val toc = 16L + count * 16L + names
-                verify(count > 0 && names > 0 && toc <= f.length() && toc <= MAX_TOC,
-                    "Invalid embedded RPF7 TOC bounds: $source")
-                u(h, 12, 4)
+                NativeArchive.metadata(0, read(f, 0, 16), f.length())[2]
             }
             when (encryption) {
                 OPEN, 0L -> Rpf(source).use { }
@@ -78,12 +57,9 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
 
         fun resource(source: File): Pair<Long,Long> = RandomAccessFile(source,"r").use { f ->
             verify(f.length() in 17L..LIMIT,"Unsupported RSC7 stored size (${f.length()} bytes): $source")
-            val h=read(f,0,16); val a=u(h,8,4); val b=u(h,12,4)
-            verify(u(h,0,4)==0x37435352L && u(h,4,4)==((a ushr 28 shl 4) or (b ushr 28)),"RSC7 version/flags mismatch: $source")
-            val expected=resourceSize(a)+resourceSize(b)
-            verify(resourceSize(a)>0 && expected<=512L*1024*1024,"Invalid RSC7 pages")
-            NativeArchive.inflate(f, 16L, f.length() - 16, expected)
-            a to b
+            val fields = NativeArchive.metadata(6, read(f, 0, 16))
+            NativeArchive.inflate(f, 16L, f.length() - 16, fields[2])
+            fields[0] to fields[1]
         }
     }
     class Entry(var name:String,val dir:Boolean) {
@@ -93,9 +69,10 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
     val input=RandomAccessFile(file,"r"); val length=input.length(); val encryption:Long; val sourceEncryption:Long; val root:Entry
     init {
         try {
-            val h=read(input,0,16); verify(u(h,0,4)==MAGIC,"Not RPF7: $file")
-            val cnt=u(h,4,4); val namesLen=u(h,8,4); sourceEncryption=u(h,12,4)
-            val toc=16+cnt*16+namesLen; verify(cnt>0 && namesLen>0 && toc<=length && toc<=MAX_TOC,"Invalid RPF TOC")
+            val header = NativeArchive.metadata(0, read(input, 0, 16), length)
+            val cnt = header[0]
+            val namesLen = header[1]
+            sourceEncryption = header[2]
             verify(sourceEncryption==OPEN || sourceEncryption==0L || sourceEncryption==NgKeys.MODE,
                 "Encrypted/unsupported TOC: $archiveName (0x${sourceEncryption.toString(16)})")
             encryption=if(sourceEncryption==NgKeys.MODE) OPEN else sourceEncryption
@@ -106,20 +83,30 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
                 material.decrypt(names,archiveName,length)
                 verify(u(t,4,4)==DIR,"NG TOC decryption failed: $archiveName (wrong keys or archive identity)")
             }
+            val rows = NativeArchive.metadata(1, t, namesLen, length, LongArray(cnt.toInt() * 7 + 1))
             val entries=Array(cnt.toInt()) { i ->
-                val p=i*16; val d=u(t,p+4,4)==DIR; val no=u(t,p,if(d)4 else 2)
+                val p = i * 7
+                val d = rows[p+1] == 1L
+                val no = rows[p]
                 verify(no<names.size,"Name offset out of range"); var end=no.toInt(); while(end<names.size && names[end]!=0.toByte())end++
                 verify(end<names.size,"Unterminated name"); val name=String(names,no.toInt(),end-no.toInt(),Charsets.UTF_8)
                 verify('\uFFFD' !in name && (i==0 || (name.isNotEmpty() && name!="." && name!=".." && '/' !in name && '\\' !in name && name.none(Char::isISOControl))),"Invalid RPF name")
                 Entry(name,d).apply {
-                    if(d){ val f=u(t,p+8,4); val c=u(t,p+12,4); verify(f<=cnt && c<=cnt-f,"Directory range"); first=f.toInt();count=c.toInt() }
-                    else { val off=u(t,p+5,3); resource=(off and 0x800000)!=0L;offset=(off and 0x7fffff)*512;packed=u(t,p+2,3);a=u(t,p+8,4);b=u(t,p+12,4);stored=if(resource||packed!=0L)packed else a
-                        if(resource && packed==EXTENDED_RESOURCE_SIZE){
-                            verify(offset>=align(toc) && offset<=length-16,"Extended resource header out of bounds: $name")
-                            stored=extendedResourceSize(read(input,offset,16))
-                            verify(stored>=EXTENDED_RESOURCE_SIZE,"Invalid large resource: $name")
+                    if (d) {
+                        first = rows[p+4].toInt()
+                        count = rows[p+5].toInt()
+                    } else {
+                        resource = rows[p+1] == 2L
+                        offset = rows[p+2]
+                        packed = rows[p+3]
+                        a = rows[p+4]
+                        b = rows[p+5]
+                        stored = rows[p+6]
+                        if (resource && packed == EXTENDED_RESOURCE_SIZE) {
+                            stored = extendedResourceSize(read(input, offset, 16))
+                            verify(stored >= EXTENDED_RESOURCE_SIZE && stored <= length - offset,
+                                "Invalid extended resource: $name")
                         }
-                        verify(offset<=length && stored<=length-offset && (stored==0L || offset>=align(toc)),"Entry out of bounds: $name")
                     }
                 }
             }
@@ -233,27 +220,41 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
     fun write(output:File){
         verify(!output.exists(),"Output exists: $output");val flat=mutableListOf(root);var index=0
         while(index<flat.size){val e=flat[index++];if(e.dir){e.first=if(e.children.isEmpty())0 else flat.size;e.count=e.children.size;flat.addAll(e.children.values.sortedBy{key(it.name)})}}
-        verify(flat.size*16L<=MAX_TOC,"TOC entry limit");val names=ByteArrayOutputStream();val offsets=mutableMapOf<String,Int>();val table=ByteArray(flat.size*16)
-        flat.forEachIndexed{i,e->val p=i*16;val no=offsets.getOrPut(e.name){names.size().also{names.write(e.name.toByteArray());names.write(0)}};verify(e.dir||no<=65535,"Name table exceeds 16-bit offset");put(table,p,no.toLong(),if(e.dir)4 else 2)
-            if(e.dir){put(table,p+4,DIR,4);put(table,p+8,e.first.toLong(),4);put(table,p+12,e.count.toLong(),4)}else{put(table,p+2,e.packed,3);put(table,p+8,e.a,4);put(table,p+12,e.b,4)}}
-        while(names.size() and 15!=0)names.write(0);verify(16L+table.size+names.size()<=MAX_TOC,"TOC too large")
-        var cursor=align(16L+table.size+names.size());val dest=LongArray(flat.size)
-        flat.forEachIndexed{i,e->if(!e.dir){verify(cursor<LIMIT && e.stored<=LIMIT-cursor,"RPF7 offset limit (~4 GiB)");dest[i]=cursor;put(table,i*16+5,cursor/512 or if(e.resource)0x800000L else 0L,3);cursor=align(cursor+e.stored)}}
+        verify(16L + flat.size * 16L <= MAX_TOC, "TOC entry limit")
+        val names = ByteArrayOutputStream()
+        val offsets = mutableMapOf<String, Int>()
+        val rows = LongArray(flat.size * 7 + 1)
+        flat.forEachIndexed { i, e ->
+            val p = i * 7
+            rows[p] = offsets.getOrPut(e.name) {
+                names.size().also { names.write(e.name.toByteArray()); names.write(0) }
+            }.toLong()
+            rows[p+1] = when { e.dir -> 1L; e.resource -> 2L; else -> 0L }
+            rows[p+3] = e.packed
+            rows[p+4] = if (e.dir) e.first.toLong() else e.a
+            rows[p+5] = if (e.dir) e.count.toLong() else e.b
+            rows[p+6] = e.stored
+        }
+        while ((names.size() and 15) != 0) names.write(0)
+        val table = ByteArray(16 + flat.size * 16)
+        NativeArchive.metadata(2, table, names.size().toLong(), encryption, rows)
+        val cursor = rows.last()
         try { RandomAccessFile(output,"rw").use { out ->
-            val h=ByteArray(16);put(h,0,MAGIC,4);put(h,4,flat.size.toLong(),4);put(h,8,names.size().toLong(),4);put(h,12,encryption,4);out.write(h);out.write(table);out.write(names.toByteArray())
+            out.write(table)
+            out.write(names.toByteArray())
             flat.forEachIndexed { i, e ->
                 if (e.dir) return@forEachIndexed
                 val payload = e.payload
                 if (payload == null) {
-                    NativeArchive.copy(input, e.offset, out, dest[i], e.stored)
+                    NativeArchive.copy(input, e.offset, out, rows[i * 7 + 2], e.stored)
                 } else RandomAccessFile(payload, "r").use { src ->
                     verify(src.length() == e.stored, "Payload changed")
                     val skip = if (e.resource && e.packed == EXTENDED_RESOURCE_SIZE) {
-                        out.seek(dest[i])
+                        out.seek(rows[i * 7 + 2])
                         out.write(storedResourceHeader(read(src, 0, 16), e.stored))
                         16L
                     } else 0L
-                    NativeArchive.copy(src, skip, out, dest[i] + skip, e.stored - skip)
+                    NativeArchive.copy(src, skip, out, rows[i * 7 + 2] + skip, e.stored - skip)
                 }
             }
             out.setLength(cursor)
