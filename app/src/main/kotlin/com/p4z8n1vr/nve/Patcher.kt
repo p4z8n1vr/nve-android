@@ -94,7 +94,31 @@ internal object Patcher {
                     throw IOException("Nested RPF $childPath: ${e.message}", e)
                 }
             }
-            if(registerDlc && plan.registrations.isNotEmpty()){val target="common/data/dlclist.xml";val src=temp("dlclist");val dst=temp("dlclist-new");archive.extract(archive.find(target),src);verify(src.length()<2*1024*1024,"dlclist too large");dst.writeText(register(src.readText(),plan.registrations));archive.add(target,dst,false,log)}
+            if (registerDlc && plan.registrations.isNotEmpty()) {
+                val target = "common/data/dlclist.xml"
+                val entry = archive.find(target) ?: throw IOException("Missing original $target")
+                val limit = 2L * 1024 * 1024
+                verify(!entry.dir && !entry.resource && entry.a in 1L until limit,
+                    "Invalid dlclist binary or size")
+                val src = temp("dlclist")
+                val dst = temp("dlclist-new")
+                // Original Fuzzy archives can use NG-encrypted binary entries even
+                // when their TOC is OPEN. Reuse the bounded XML/META decoder.
+                if (entry.payload == null) {
+                    verify(src.delete(), "Cannot reserve dlclist work file")
+                    archive.extractCompatibilityBinary(entry, src, log)
+                } else {
+                    // An earlier explicit replacement is already a plain payload.
+                    archive.extract(entry, src)
+                }
+                verify(src.length() in 1L until limit, "Invalid dlclist size")
+                validateCompatibilityXml(src)
+                dst.writeText(register(src.readText(), plan.registrations))
+                verify(dst.length() in 1L until limit, "Registered dlclist too large")
+                validateCompatibilityXml(dst)
+                archive.add(target, dst, false, log)
+                expected[target] = dst
+            }
             archive.write(output)
             // Verify the converted payloads before publishing a successful output.
             if (expected.isNotEmpty()) Rpf(output, workspace::ngKeys).use { reopened ->
