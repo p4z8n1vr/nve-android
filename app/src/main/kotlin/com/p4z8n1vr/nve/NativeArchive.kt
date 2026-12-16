@@ -12,6 +12,23 @@ internal object NativeArchive {
 
     private val loaded by lazy { System.loadLibrary("nve") }
 
+    private external fun transformNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long)
+    private external fun expandBinary(data: ByteArray, size: Int): ByteArray
+
+    private inline fun <T> withNg(block: () -> T): T {
+        try {
+            loaded
+            return block()
+        } catch (e: LinkageError) {
+            throw IOException("Native NG processing unavailable: ${e.message}", e)
+        }
+    }
+
+    fun decryptNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long) =
+        withNg { transformNg(data, material, name, size) }
+
+    fun expandCompatibility(data: ByteArray, size: Int) = withNg { expandBinary(data, size) }
+
     private external fun codec(op: Int, bytes: ByteArray, fields: LongArray, arg: Long, extra: Long)
 
     fun metadata(op: Int, bytes: ByteArray, arg: Long = 0, extra: Long = 0,

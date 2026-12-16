@@ -2,8 +2,6 @@ package com.p4z8n1vr.nve
 
 import java.io.*
 import java.util.ArrayDeque
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 
 /** RPF7 reader; edited NG archives are written OPEN when file payloads are plain. */
 internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
@@ -15,14 +13,6 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         fun u(b: ByteArray, p: Int, n: Int): Long = (0 until n).fold(0L) { v, i -> v or ((b[p+i].toLong() and 255) shl (8*i)) }
         fun read(f: RandomAccessFile, pos: Long, n: Int) = ByteArray(n).also { f.seek(pos); f.readFully(it) }
         fun resourceSize(flags: Long) = NativeArchive.metadata(3, ByteArray(16), flags)[0]
-        private fun inflate(stream: InputStream, packed: Long, expected: Long, out: OutputStream?) {
-            val inf = Inflater(true)
-            try { InflaterInputStream(stream,inf).use { z ->
-                val b = ByteArray(65536); var total=0L
-                while (true) { val n=z.read(b); if(n<0) break; total+=n; verify(total<=expected,"DEFLATE size overflow"); out?.write(b,0,n) }
-                verify(total==expected && inf.finished() && inf.bytesRead==packed,"Invalid DEFLATE payload")
-            } } finally { inf.end() }
-        }
         const val EXTENDED_RESOURCE_SIZE = 0xffffffL
 
         // RPF7 resource entries use a 24-bit size. For larger resources,
@@ -185,7 +175,7 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
                 if (entry.packed == 0L) {
                     verify(bytes.size.toLong() == entry.a, "Binary size mismatch")
                     out.write(bytes)
-                } else inflate(bytes.inputStream(), entry.stored, entry.a, out)
+                } else out.write(NativeArchive.expandCompatibility(bytes, entry.a.toInt()))
             }
             if (entry.b == NgKeys.MODE) log("NG BINARY DECRYPTED: ${entry.name}")
         } catch (ex: Exception) { decoded.delete(); throw ex }
