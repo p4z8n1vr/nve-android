@@ -15,10 +15,6 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         fun u(b: ByteArray, p: Int, n: Int): Long = (0 until n).fold(0L) { v, i -> v or ((b[p+i].toLong() and 255) shl (8*i)) }
         fun put(b: ByteArray, p: Int, v: Long, n: Int) { repeat(n) { b[p+it] = (v ushr (8*it)).toByte() } }
         fun read(f: RandomAccessFile, pos: Long, n: Int) = ByteArray(n).also { f.seek(pos); f.readFully(it) }
-        fun copy(f: RandomAccessFile, pos: Long, size: Long, write: (ByteArray, Int) -> Unit) {
-            f.seek(pos); var left = size; val b = ByteArray(256*1024)
-            while (left > 0) { val n = minOf(left, b.size.toLong()).toInt(); f.readFully(b,0,n); write(b,n); left -= n }
-        }
         fun resourceSize(flags: Long): Long {
             val shifts = intArrayOf(27,26,25,24,17,11,7,5,4); val masks = intArrayOf(1,1,1,1,127,63,15,3,1)
             return shifts.indices.sumOf { ((flags shr shifts[it]) and masks[it].toLong()) shl it } * (512L shl (flags and 15).toInt())
@@ -86,7 +82,7 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
             verify(u(h,0,4)==0x37435352L && u(h,4,4)==((a ushr 28 shl 4) or (b ushr 28)),"RSC7 version/flags mismatch: $source")
             val expected=resourceSize(a)+resourceSize(b)
             verify(resourceSize(a)>0 && expected<=512L*1024*1024,"Invalid RSC7 pages")
-            source.inputStream().use { s -> verify(s.skip(16)==16L,"Truncated RSC7 header"); inflate(s,f.length()-16,expected,null) }
+            NativeArchive.inflate(f, 16L, f.length() - 16, expected)
             a to b
         }
     }
@@ -144,13 +140,7 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
                     val expected=resourceSize(e.a)+resourceSize(e.b)
                     verify(resourceSize(e.a)>0 && expected<=512L*1024*1024,
                         "Unsupported NG resource pages: $archiveName/${e.name}")
-                    input.seek(e.offset+16)
-                    val bounded=object:InputStream(){
-                        var left=e.stored-16
-                        override fun read():Int { if(left==0L)return -1; val b=input.read(); if(b<0)throw EOFException();left--;return b }
-                        override fun read(b:ByteArray,off:Int,len:Int):Int { if(len==0)return 0;if(left==0L)return -1; val n=input.read(b,off,minOf(left,len.toLong()).toInt());if(n<0)throw EOFException();left-=n;return n }
-                    }
-                    try { inflate(bounded,e.stored-16,expected,null) }
+                    try { NativeArchive.inflate(input, e.offset + 16, e.stored - 16, expected) }
                     catch(ex:IOException){throw IOException("NG resource payload not plain: $archiveName/${e.name}: ${ex.message}",ex)}
                 }
             }
@@ -214,13 +204,19 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         } catch (ex: Exception) { decoded.delete(); throw ex }
     }
     fun extract(entry:Entry?,output:File){val e=entry?:throw IOException("Missing binary entry");verify(!e.dir&&!e.resource&&e.b==0L,"Expected plain binary entry: ${e.name}")
-        output.outputStream().buffered().use { out ->
-            val payload=e.payload
-            if(payload!=null) payload.inputStream().use{it.copyTo(out)}
-            else if(e.packed==0L)copy(input,e.offset,e.stored){b,n->out.write(b,0,n)}
-            else {verify(e.a<=LIMIT,"Expanded entry too large");input.seek(e.offset)
-                val bounded=object:InputStream(){var left=e.stored;override fun read():Int{if(left==0L)return -1;val v=input.read();if(v<0)throw EOFException();left--;return v};override fun read(b:ByteArray,off:Int,len:Int):Int{if(len==0)return 0;if(left==0L)return -1;val n=input.read(b,off,minOf(left,len.toLong()).toInt());if(n<0)throw EOFException();left-=n;return n}}
-                inflate(bounded,e.stored,e.a,out)
+        RandomAccessFile(output, "rw").use { out ->
+            out.setLength(0)
+            val payload = e.payload
+            if (payload != null) {
+                RandomAccessFile(payload, "r").use { src ->
+                    verify(src.length() == e.stored, "Payload changed: ${e.name}")
+                    NativeArchive.copy(src, 0L, out, 0L, e.stored)
+                }
+            } else if (e.packed == 0L) {
+                NativeArchive.copy(input, e.offset, out, 0L, e.stored)
+            } else {
+                verify(e.a <= LIMIT, "Expanded entry too large")
+                NativeArchive.inflate(input, e.offset, e.stored, e.a, out)
             }
         }
     }
@@ -245,23 +241,29 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
         flat.forEachIndexed{i,e->if(!e.dir){verify(cursor<LIMIT && e.stored<=LIMIT-cursor,"RPF7 offset limit (~4 GiB)");dest[i]=cursor;put(table,i*16+5,cursor/512 or if(e.resource)0x800000L else 0L,3);cursor=align(cursor+e.stored)}}
         try { RandomAccessFile(output,"rw").use { out ->
             val h=ByteArray(16);put(h,0,MAGIC,4);put(h,4,flat.size.toLong(),4);put(h,8,names.size().toLong(),4);put(h,12,encryption,4);out.write(h);out.write(table);out.write(names.toByteArray())
-            flat.forEachIndexed{i,e->if(!e.dir){out.seek(dest[i]);val payload=e.payload;if(payload!=null)RandomAccessFile(payload,"r").use{src->verify(src.length()==e.stored,"Payload changed");if(e.resource && e.packed==EXTENDED_RESOURCE_SIZE){
-                    out.write(storedResourceHeader(read(src,0,16),e.stored))
-                    copy(src,16,e.stored-16){b,n->out.write(b,0,n)}
-                }else copy(src,0,e.stored){b,n->out.write(b,0,n)}}else copy(input,e.offset,e.stored){b,n->out.write(b,0,n)}}};out.setLength(cursor);out.fd.sync()
+            flat.forEachIndexed { i, e ->
+                if (e.dir) return@forEachIndexed
+                val payload = e.payload
+                if (payload == null) {
+                    NativeArchive.copy(input, e.offset, out, dest[i], e.stored)
+                } else RandomAccessFile(payload, "r").use { src ->
+                    verify(src.length() == e.stored, "Payload changed")
+                    val skip = if (e.resource && e.packed == EXTENDED_RESOURCE_SIZE) {
+                        out.seek(dest[i])
+                        out.write(storedResourceHeader(read(src, 0, 16), e.stored))
+                        16L
+                    } else 0L
+                    NativeArchive.copy(src, skip, out, dest[i] + skip, e.stored - skip)
+                }
+            }
+            out.setLength(cursor)
+            out.fd.sync()
         };Rpf(output).use{r->verify(r.length==cursor,"Output size mismatch");verifyTree(root,r.root,r)} }catch(e:Exception){output.delete();throw e}
     }
     private fun verifyTree(a:Entry,b:Entry,result:Rpf){verify(a.dir==b.dir && a.name==b.name,"Output entry mismatch");if(a.dir){verify(a.children.keys==b.children.keys,"Output directory mismatch");a.children.forEach{(k,v)->verifyTree(v,b.children.getValue(k),result)};return}
         verify(a.resource==b.resource&&a.packed==b.packed&&a.stored==b.stored&&a.a==b.a&&a.b==b.b,"Output metadata mismatch: ${a.name}")
         if(sourceEncryption==NgKeys.MODE && a.payload==null) {
-            val expected=ByteArray(65536); val actual=ByteArray(65536)
-            input.seek(a.offset); result.input.seek(b.offset); var left=a.stored
-            while(left>0) {
-                val n=minOf(left,expected.size.toLong()).toInt()
-                input.readFully(expected,0,n); result.input.readFully(actual,0,n)
-                verify((0 until n).all { expected[it]==actual[it] },"Unchanged NG payload mismatch: ${a.name}")
-                left-=n
-            }
+            NativeArchive.compare(input, a.offset, result.input, b.offset, a.stored)
         }
         a.payload?.let { payload ->
             RandomAccessFile(payload,"r").use { src ->
@@ -275,13 +277,8 @@ internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
                         "Extended RSC7 header mismatch: ${a.name}")
                     left-=16
                 }
-                val x=ByteArray(65536);val y=ByteArray(65536)
-                while(left>0){
-                    val n=minOf(left,x.size.toLong()).toInt()
-                    src.readFully(x,0,n);result.input.readFully(y,0,n)
-                    verify((0 until n).all{x[it]==y[it]},"Output payload mismatch: ${a.name}")
-                    left-=n
-                }
+                val skip = a.stored - left
+                NativeArchive.compare(src, skip, result.input, b.offset + skip, left)
             }
         }
     }

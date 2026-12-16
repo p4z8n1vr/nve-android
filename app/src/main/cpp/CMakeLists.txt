@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 4.1.2)
+project(nve LANGUAGES CXX)
+add_library(nve SHARED bridge.cpp archive_io.cpp)
+set_target_properties(nve PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO CXX_VISIBILITY_PRESET hidden)
+target_compile_definitions(nve PRIVATE _FILE_OFFSET_BITS=64)
+target_compile_options(nve PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(nve PRIVATE z)

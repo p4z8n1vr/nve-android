@@ -3,3 +3,25 @@
 local.properties
 *.apk
 *.aab
+
+# Android native build
+.cxx/
+.externalNativeBuild/
+.cmake/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+.ninja_deps
+.ninja_log
+build.ninja
+
+# Android build outputs
+build/
+.gradle/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml

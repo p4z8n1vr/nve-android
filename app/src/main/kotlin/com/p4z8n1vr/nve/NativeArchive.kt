@@ -1,0 +1,42 @@
+package com.p4z8n1vr.nve
+
+import android.os.ParcelFileDescriptor
+import java.io.IOException
+import java.io.RandomAccessFile
+
+internal object NativeArchive {
+    private const val COPY = 0
+    private const val COMPARE = 1
+    private const val INFLATE = 2
+    private const val VALIDATE = 3
+
+    private val loaded by lazy { System.loadLibrary("nve") }
+
+    private external fun process(mode: Int, src: Int, from: Long, dst: Int,
+                                 to: Long, stored: Long, expanded: Long)
+
+    private fun run(mode: Int, src: RandomAccessFile, from: Long, dst: RandomAccessFile?,
+                    to: Long, stored: Long, expanded: Long) {
+        try {
+            loaded
+            ParcelFileDescriptor.dup(src.fd).use { input ->
+                if (dst == null) process(mode, input.fd, from, -1, to, stored, expanded)
+                else ParcelFileDescriptor.dup(dst.fd).use { output ->
+                    process(mode, input.fd, from, output.fd, to, stored, expanded)
+                }
+            }
+        } catch (e: LinkageError) {
+            throw IOException("Cannot load libnve.so or JNI method: ${e.message}", e)
+        }
+    }
+
+    fun copy(src: RandomAccessFile, from: Long, dst: RandomAccessFile, to: Long, size: Long) =
+        run(COPY, src, from, dst, to, size, size)
+
+    fun compare(src: RandomAccessFile, from: Long, dst: RandomAccessFile, to: Long, size: Long) =
+        run(COMPARE, src, from, dst, to, size, size)
+
+    fun inflate(src: RandomAccessFile, from: Long, stored: Long, expanded: Long,
+                dst: RandomAccessFile? = null) =
+        run(if (dst == null) VALIDATE else INFLATE, src, from, dst, 0L, stored, expanded)
+}
