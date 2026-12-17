@@ -1,0 +1,4 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="16.666%">
+    <bitmap android:src="@drawable/nve_sunset" android:gravity="fill" android:filter="true" />
+</inset>

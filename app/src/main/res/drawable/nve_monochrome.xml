@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Sunset and skyline -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M34,49 A20,20 0,0 1,74 49 L68,46 65,46 65,41 61,41 61,45 59,45 59,37 55,37 55,43 53,43 53,40 49,40 49,46 45,46 42,44 Z" />
+    <!-- NVE -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M26,64 L33,51 H38 L41.5,58 45,51 H50 L43,64 H38 L34.5,57 31,64 Z
+            M51,51 H56 L55.7,59 64,51 H69 L55.8,64 H50.5 Z
+            M70,51 H83 L80.8,55 H72.8 L72.1,56.3 H79.7 L77.9,59.7 H70.3 L69.6,61 H77.6 L76,64 H63 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M38,76 C42,71 66,71 48,67 H57 C73,72 51,72 48,76 Z" />
+</vector>

@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <application android:label="NVE RPF Patcher" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar" android:requestLegacyExternalStorage="false">
+    <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="NVE RPF Patcher" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar" android:requestLegacyExternalStorage="false">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
