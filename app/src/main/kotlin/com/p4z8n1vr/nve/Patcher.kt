@@ -67,8 +67,7 @@ internal object Patcher {
                     verify(original.delete() && merged.delete(), "Cannot reserve compatibility work files")
                     try {
                         archive.extractCompatibilityBinary(entry, original, log)
-                        if (target == weatherTarget) mergeWeatherScalars(original, source, merged, log)
-                        else mergeWeaponLights(original, source, merged, log)
+                        mergeCompatibility(original, source, merged, target == weaponTarget, log)
                     } catch (e: Exception) {
                         throw IOException("Compatibility conversion failed: $target: ${e.message}", e)
                     }
@@ -155,145 +154,115 @@ internal object Patcher {
         verify(document.documentElement != null, "Missing compatibility XML root")
         return document
     }
-    internal fun mergeWeaponLights(original: File, donorFile: File, output: File, log: (String) -> Unit) {
-        val native = parseCompatibilityXml(original)
-        val donor = parseCompatibilityXml(donorFile)
-        fun children(e: org.w3c.dom.Element): List<org.w3c.dom.Element> =
-            (0 until e.childNodes.length).mapNotNull { e.childNodes.item(it) as? org.w3c.dom.Element }
-        fun unique(e: org.w3c.dom.Element, tag: String): org.w3c.dom.Element {
-            val found = children(e).filter { it.tagName == tag }
-            verify(found.size == 1, "Expected unique weapon element: $tag")
-            return found.single()
+    private class Tokens {
+        private val bytes = ByteArrayOutputStream()
+        fun add(s: String) {
+            val value = s.toByteArray(Charsets.UTF_8)
+            verify('\u0000' !in s && bytes.size() + value.size + 1 <= 16 * 1024 * 1024,
+                "Invalid compatibility metadata")
+            bytes.write(value)
+            bytes.write(0)
         }
-        fun infos(root: org.w3c.dom.Element): Map<String, org.w3c.dom.Element> {
-            val result = linkedMapOf<String, org.w3c.dom.Element>()
-            for (item in children(unique(root, "Infos"))) {
-                verify(item.tagName == "Item", "Unexpected weapon info element")
-                val name = unique(item, "Name").textContent.trim()
-                verify(name.isNotEmpty() && !result.containsKey(name), "Invalid or duplicate weapon component: $name")
-                result[name] = item
-            }
-            return result
-        }
-        verify(native.documentElement.tagName == "CWeaponComponentInfoBlob" &&
-            donor.documentElement.tagName == "CWeaponComponentInfoBlob", "Unexpected weapon XML root")
-        verify(!output.exists(), "Weapon merge output already exists")
-        val target = infos(native.documentElement)
-        val source = infos(donor.documentElement)
-        val color = Regex("0[xX][0-9a-fA-F]{8}")
-        val lightFields = setOf("MainLightIntensity", "MainLightColor", "MainLightRange", "MainLightFalloffExponent",
-            "MainLightInnerAngle", "MainLightOuterAngle", "MainLightCoronaIntensity", "MainLightVolumeIntensity",
-            "MainLightVolumeSize", "MainLightVolumeExponent", "MainLightVolumeOuterColor", "MainLightShadowFadeDistance",
-            "MainLightSpecularFadeDistance", "SecondaryLightIntensity", "SecondaryLightColor", "SecondaryLightRange",
-            "SecondaryLightFalloffExponent", "SecondaryLightInnerAngle", "SecondaryLightOuterAngle",
-            "SecondaryLightVolumeIntensity", "SecondaryLightVolumeSize", "SecondaryLightVolumeExponent",
-            "SecondaryLightVolumeOuterColor", "SecondaryLightFadeDistance")
-        var total = 0
-        for ((name, item) in target) {
-            if (item.getAttribute("type") != "CWeaponComponentFlashLightInfo") continue
-            val match = source[name] ?: continue
-            verify(match.getAttribute("type") == item.getAttribute("type"), "Weapon component type mismatch: $name")
-            val fields = children(item).groupBy { it.tagName }
-            val fromFields = children(match).groupBy { it.tagName }
-            var changes = 0
-            for (tag in lightFields) {
-                val field = fields[tag]?.singleOrNull() ?: continue
-                val from = fromFields[tag]?.singleOrNull() ?: continue
-                if (field.attributes.length != 1 || from.attributes.length != 1 ||
-                    !field.hasAttribute("value") || !from.hasAttribute("value") ||
-                    field.hasChildNodes() || from.hasChildNodes()) continue
-                val before = field.getAttribute("value")
-                val after = from.getAttribute("value")
-                if (before == after) continue
-                if (tag.endsWith("Color")) {
-                    if (!color.matches(before) || !color.matches(after)) continue
-                } else {
-                    val a = before.toDoubleOrNull() ?: continue
-                    val b = after.toDoubleOrNull() ?: continue
-                    if (!a.isFinite() || !b.isFinite() || a == b) continue
-                }
-                field.setAttribute("value", after)
-                changes++
-            }
-            total += changes
-            log("WEAPON COMPAT $name: visual changes=$changes")
-        }
-        verify(total > 0, "No compatible weapon light changes found")
-        val transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer()
-        transformer.setOutputProperty(javax.xml.transform.OutputKeys.ENCODING, "UTF-8")
-        output.outputStream().use { stream ->
-            transformer.transform(javax.xml.transform.dom.DOMSource(native), javax.xml.transform.stream.StreamResult(stream))
-        }
-        parseCompatibilityXml(output)
-        log("WEAPON COMPAT: native=${target.size}, NVE=${source.size}, visual changes=$total, extra NVE ignored=${source.keys.minus(target.keys).size}, native-only retained=${target.keys.minus(source.keys).size}")
+        fun finish(): ByteArray = bytes.toByteArray()
     }
-    internal fun mergeWeatherScalars(original: File, mod: File, output: File, log: (String) -> Unit) {
-        val native = parseCompatibilityXml(original)
-        val donor = parseCompatibilityXml(mod)
-        fun children(node: org.w3c.dom.Element): List<org.w3c.dom.Element> =
-            (0 until node.childNodes.length).mapNotNull { node.childNodes.item(it) as? org.w3c.dom.Element }
-        fun unique(node: org.w3c.dom.Element, tag: String): org.w3c.dom.Element {
-            val matches = children(node).filter { it.tagName == tag }
-            verify(matches.size == 1, "Expected unique weather element: $tag")
-            return matches.single()
-        }
-        fun items(section: org.w3c.dom.Element): Map<String, org.w3c.dom.Element> {
-            val entries = linkedMapOf<String, org.w3c.dom.Element>()
-            for (item in children(section)) {
-                verify(item.tagName == "Item", "Unexpected weather list element")
-                val name = unique(item, "Name").textContent.trim()
-                verify(name.isNotEmpty() && !entries.containsKey(name), "Invalid/duplicate weather name: $name")
-                entries[name] = item
+
+    private fun sectionData(root: Element, section: String, targets: MutableList<Element>?): ByteArray {
+        val group = root.elements().singleOrNull { it.tagName == section }
+            ?: throw IOException("Missing or duplicate section: $section")
+        val tokens = Tokens()
+        for (item in group.elements()) {
+            verify(item.tagName == "Item", "Unexpected element in $section")
+            val fields = item.elements()
+            val name = fields.singleOrNull { it.tagName == "Name" }
+                ?: throw IOException("Expected unique Name in $section")
+            tokens.add(name.textContent.trim())
+            tokens.add(item.getAttribute("type"))
+            for (field in fields) {
+                targets?.add(field)
+                tokens.add(field.tagName)
+                val scalar = field.attributes.length == 1 && field.hasAttribute("value") && !field.hasChildNodes()
+                tokens.add(if (scalar) field.getAttribute("value") else "")
             }
-            return entries
+            tokens.add("")
         }
-        val root = native.documentElement
-        val donorRoot = donor.documentElement
-        verify(root.tagName == "CContentsOfWeatherXmlFile" && donorRoot.tagName == root.tagName,
-            "Unexpected weather XML root")
-        verify(!output.exists(), "Weather merge output already exists")
+        return tokens.finish()
+    }
+
+    private fun mergeCompatibility(original: File, donorFile: File, output: File,
+                                   lights: Boolean, log: (String) -> Unit) {
+        verify(!output.exists(), "Compatibility output already exists")
+        val doc = parseCompatibilityXml(original)
+        val donor = parseCompatibilityXml(donorFile)
+        val root = if (lights) "CWeaponComponentInfoBlob" else "CContentsOfWeatherXmlFile"
+        verify(doc.documentElement.tagName == root && donor.documentElement.tagName == root,
+            "Unexpected compatibility XML root: $root")
+        val sections = if (lights) listOf("Infos") else listOf("WeatherGpuFx", "WeatherTypes")
         var total = 0
-        for (section in listOf("WeatherGpuFx", "WeatherTypes")) {
-            val source = items(unique(donorRoot, section))
-            val target = items(unique(root, section))
-            var changes = 0
-            for ((name, item) in target) {
-                val match = source[name] ?: continue
-                val nativeFields = children(item)
-                val donorFields = children(match).groupBy { it.tagName }
-                for (field in nativeFields) {
-                    if (nativeFields.count { it.tagName == field.tagName } != 1) continue
-                    val from = donorFields[field.tagName]?.singleOrNull() ?: continue
-                    if (field.attributes.length != 1 || from.attributes.length != 1 ||
-                        !field.hasAttribute("value") || !from.hasAttribute("value") ||
-                        field.hasChildNodes() || from.hasChildNodes()) continue
-                    val old = field.getAttribute("value").toDoubleOrNull() ?: continue
-                    val value = from.getAttribute("value")
-                    val updated = value.toDoubleOrNull() ?: continue
-                    if (!old.isFinite() || !updated.isFinite() || old == updated) continue
-                    field.setAttribute("value", value)
-                    changes++
-                }
+        for (section in sections) {
+            val targets = mutableListOf<Element>()
+            val data = sectionData(doc.documentElement, section, targets)
+            val from = sectionData(donor.documentElement, section, null)
+            val result = NativeArchive.compatibility(if (lights) 1 else 0, data, from)
+                .decodeToString(throwOnInvalidSequence = true).removeSuffix("\u0000").split('\u0000')
+            verify(result.size >= 4, "Missing native compatibility counts")
+            val nativeCount = result[0].toInt()
+            val donorCount = result[1].toInt()
+            val extra = result[2].toInt()
+            val changes = result[3].toInt()
+            verify(changes in 0..targets.size && result.size == 4 + changes * 2, "Invalid native edit count")
+            val seen = BooleanArray(targets.size)
+            repeat(changes) { i ->
+                val index = result[4 + i * 2].toInt()
+                verify(index in targets.indices && !seen[index], "Invalid native edit index")
+                seen[index] = true
+                val field = targets[index]
+                verify(field.hasAttribute("value") && field.attributes.length == 1 && !field.hasChildNodes(),
+                    "Invalid native edit target")
+                field.setAttribute("value", result[5 + i * 2])
             }
             total += changes
-            log("WEATHER COMPAT $section: native=${target.size}, NVE=${source.size}, numeric changes=$changes, extra NVE entries ignored=${source.keys.minus(target.keys).size}")
+            if (lights) {
+                log("WEAPON COMPAT: native=$nativeCount, NVE=$donorCount, visual changes=$changes, extra NVE ignored=$extra, native-only retained=${nativeCount - donorCount + extra}")
+            } else {
+                log("WEATHER COMPAT $section: native=$nativeCount, NVE=$donorCount, numeric changes=$changes, extra NVE entries ignored=$extra")
+            }
         }
-        verify(total > 0, "No compatible weather scalar changes found")
+        verify(total > 0, "No compatible changes found: $root")
         val transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer()
         transformer.setOutputProperty(javax.xml.transform.OutputKeys.ENCODING, "UTF-8")
         output.outputStream().use { stream ->
-            transformer.transform(javax.xml.transform.dom.DOMSource(native), javax.xml.transform.stream.StreamResult(stream))
+            transformer.transform(javax.xml.transform.dom.DOMSource(doc), javax.xml.transform.stream.StreamResult(stream))
         }
         validateCompatibilityXml(output)
-        log("WEATHER COMPAT: $total numeric changes; native names, references and cycles retained")
+        if (!lights) log("WEATHER COMPAT: $total numeric changes; native names, references and cycles retained")
     }
-    fun register(original:String,names:Set<String>):String {
-        val root=parseXml(original.byteInputStream());val paths=root.getElementsByTagName("Paths");verify(paths.length==1,"Expected one Paths element")
-        val existing=(paths.item(0) as Element).elements().filter{it.tagName=="Item"}.map{key(it.textContent.trim())}.toMutableSet()
-        val matches=Regex("(?m)^[ \\t]*</Paths\\s*>").findAll(original).toList();verify(matches.size<=1,"Ambiguous closing tag")
-        val at=matches.firstOrNull()?.range?.first?:original.indexOf("</Paths>");verify(at>=0,"Missing Paths close")
-        val nl=if("\r\n" in original)"\r\n" else "\n"
-        val insertion=names.map{"dlcpacks:/$it/"}.filter{existing.add(key(it))}.joinToString(""){"\t\t<Item>$it</Item>$nl"}
-        return (original.substring(0,at)+insertion+original.substring(at)).also{parseXml(it.byteInputStream())}
+
+    fun register(original: String, names: Set<String>): String {
+        fun paths(xml: String): List<String> {
+            val groups = parseXml(xml.byteInputStream()).getElementsByTagName("Paths")
+            verify(groups.length == 1, "Expected one Paths element")
+            return (groups.item(0) as Element).elements().filter { it.tagName == "Item" }
+                .map { key(it.textContent.trim().replace('\\', '/')) }
+        }
+        val existing = paths(original)
+        val tokens = Tokens()
+        for (path in existing) {
+            tokens.add("existing")
+            tokens.add(path)
+        }
+        for (name in names) {
+            tokens.add("add")
+            tokens.add(name)
+        }
+        val result = NativeArchive.compatibility(2, original.toByteArray(), tokens.finish())
+            .decodeToString(throwOnInvalidSequence = true)
+        val expected = existing.toMutableList()
+        val seen = existing.toMutableSet()
+        for (name in names) {
+            val path = key("dlcpacks:/$name/")
+            if (seen.add(path)) expected.add(path)
+        }
+        verify(paths(result) == expected, "DLC path verification failed")
+        return result
     }
 }

@@ -70,6 +70,17 @@ internal object NativeArchive {
                 dst: RandomAccessFile? = null) =
         run(if (dst == null) VALIDATE else INFLATE, src, from, dst, 0L, stored, expanded)
 
+    private external fun compatCall(mode: Int, original: ByteArray, donor: ByteArray): ByteArray
+
+    fun compatibility(mode: Int, original: ByteArray, donor: ByteArray): ByteArray {
+        try {
+            loaded
+            return compatCall(mode, original, donor)
+        } catch (e: LinkageError) {
+            throw IOException("Native compatibility engine unavailable: ${e.message}", e)
+        }
+    }
+
     private external fun oivCall(op: Int, src: Int, dst: Int, offset: Long, packed: Long,
                                  size: Long, crc: Long, method: Long, tokens: ByteArray?): ByteArray
 
