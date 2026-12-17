@@ -69,4 +69,42 @@ internal object NativeArchive {
     fun inflate(src: RandomAccessFile, from: Long, stored: Long, expanded: Long,
                 dst: RandomAccessFile? = null) =
         run(if (dst == null) VALIDATE else INFLATE, src, from, dst, 0L, stored, expanded)
+
+    private external fun oivCall(op: Int, src: Int, dst: Int, offset: Long, packed: Long,
+                                 size: Long, crc: Long, method: Long, tokens: ByteArray?): ByteArray
+
+    private fun callOiv(op: Int, src: Int = -1, dst: Int = -1, e: OivEntry? = null,
+                        tokens: ByteArray? = null): ByteArray {
+        try {
+            loaded
+            return oivCall(op, src, dst, e?.offset ?: 0L, e?.packed ?: 0L,
+                e?.size ?: 0L, e?.crc ?: 0L, e?.method ?: 0L, tokens)
+        } catch (error: LinkageError) {
+            throw IOException("Native OIV unavailable: ${error.message}", error)
+        }
+    }
+
+    private fun fields(bytes: ByteArray): Iterator<String> =
+        bytes.decodeToString(throwOnInvalidSequence = true).removeSuffix("\u0000")
+            .let { if (it.isEmpty()) emptyList<String>().iterator() else it.splitToSequence('\u0000').iterator() }
+
+    fun operations(tokens: ByteArray) = fields(callOiv(2, tokens = tokens))
+
+    fun directory(fd: Int): List<OivEntry> {
+        val it = fields(callOiv(0, src = fd))
+        val result = mutableListOf<OivEntry>()
+        while (it.hasNext()) {
+            val path = safePath(it.next(), leading = false)
+            result.add(OivEntry(path, it.next().toLong(), it.next().toLong(),
+                it.next().toLong(), it.next().toLong(), it.next().toLong()))
+        }
+        return result
+    }
+
+    fun extractOiv(fd: Int, e: OivEntry, dest: Int = -1): ByteArray =
+        try { callOiv(1, fd, dest, e) }
+        catch (error: IOException) { throw IOException("OIV ${e.path}: ${error.message}", error) }
 }
+
+internal data class OivEntry(val path: String, val offset: Long, val packed: Long,
+                             val size: Long, val crc: Long, val method: Long)
