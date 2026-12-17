@@ -12,6 +12,18 @@ internal object NativeArchive {
 
     private val loaded by lazy { System.loadLibrary("nve") }
 
+    private external fun runPipeline(roots: Int, dlcs: Int, register: Boolean,
+                                     callback: java.util.function.IntBinaryOperator)
+
+    fun pipeline(roots: Int, dlcs: Int, register: Boolean, callback: java.util.function.IntBinaryOperator) {
+        try {
+            loaded
+            runPipeline(roots, dlcs, register, callback)
+        } catch (e: LinkageError) {
+            throw IOException("Native patch pipeline unavailable: ${e.message}", e)
+        }
+    }
+
     private external fun transformNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long)
     private external fun expandBinary(data: ByteArray, size: Int): ByteArray
 

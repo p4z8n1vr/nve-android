@@ -73,7 +73,7 @@ class MainActivity : Activity() {
     private fun startPatch(){val file=selected?:return;val m=mapping?:return;val reg=register.isChecked;val allow=raw.isChecked
         AlertDialog.Builder(this).setTitle("Patch archive copies?").setMessage("Original RPFs in input/ will not be modified. The OIV will be extracted to mod/. External DLCs will be repacked (x64 → android) into output/dlcpacks/. PC resources may not be compatible with Fuzzy; no format conversion is performed.").setNegativeButton("Cancel",null).setPositiveButton("Patch"){_,_->
             busy=true;controls();logView.text="";window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            worker.execute{try{val fresh=workspace.mapping(file);check(fresh.archives.keys==m.archives.keys){"OIV changed; refresh required"};workspace.extract(file,fresh,::log);val output=Patcher.patch(fresh,workspace,reg,allow,::log);log("SUCCESS: ${output.path}")}catch(e:Exception){log("ERROR: ${e.message}")}finally{runOnUiThread{busy=false;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);scan()}}}
+            worker.execute{try{val fresh=workspace.mapping(file);check(fresh.archives.keys==m.archives.keys){"OIV changed; refresh required"};val output=Patcher.patch(file,fresh,workspace,reg,allow,::log);log("SUCCESS: ${output.path}")}catch(e:Exception){log("ERROR: ${e.message}")}finally{runOnUiThread{busy=false;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);scan()}}}
         }.show()
     }
     private fun log(s:String){runOnUiThread{val old=logView.text.toString().takeLast(18000);logView.text="$old$s\n"}}
