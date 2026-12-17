@@ -4,6 +4,26 @@ import java.io.*
 import java.util.function.IntBinaryOperator
 
 internal object Patcher {
+    // Stable JNI callback IDs defined in pipeline.hpp.
+    private object Step {
+        const val EXTRACT = 1
+        const val CHECK_INPUT = 2
+        const val CHECK_DLC = 3
+        const val BEGIN = 4
+        const val OPEN_ROOT = 5
+        const val ADD_COUNT = 6
+        const val ADD = 7
+        const val CHILD_COUNT = 8
+        const val OPEN_CHILD = 9
+        const val REGISTER = 10
+        const val WRITE = 11
+        const val VERIFY = 12
+        const val CLOSE = 13
+        const val ATTACH = 14
+        const val EXPORT = 15
+        const val FINISH = 16
+    }
+
     fun patch(oiv: File, mapping: Mapping, workspace: Workspace, registerDlc: Boolean,
               resources: Boolean, log: (String) -> Unit): File =
         Session(oiv, mapping, workspace, registerDlc, resources, log).use { it.execute() }
@@ -199,37 +219,36 @@ internal object Patcher {
             finished = true
         }
 
-        // Synchronous JNI callbacks. IDs match pipeline.hpp.
         override fun applyAsInt(op: Int, index: Int): Int {
             when (op) {
-                1 -> prepare()
-                2 -> Rpf(inputs.getValue(roots[index].key), ::ngKeys).use { }
-                3 -> Rpf(workspace.asset(external[index].second), ::ngKeys).use { }
-                4 -> begin()
-                5 -> {
+                Step.EXTRACT -> prepare()
+                Step.CHECK_INPUT -> Rpf(inputs.getValue(roots[index].key), ::ngKeys).use { }
+                Step.CHECK_DLC -> Rpf(workspace.asset(external[index].second), ::ngKeys).use { }
+                Step.BEGIN -> begin()
+                Step.OPEN_ROOT -> {
                     val (path, plan) = roots[index]
                     progress("[${index+1}/${roots.size}] $path")
                     open(plan, path, destination(path), inputs.getValue(path))
                 }
-                6 -> return current.adds.size
-                7 -> add(current.adds[index])
-                8 -> return current.children.size
-                9 -> openChild(index)
-                10 -> register()
-                11 -> current.archive.write(current.dest)
-                12 -> verifyOutput()
-                13 -> {
+                Step.ADD_COUNT -> return current.adds.size
+                Step.ADD -> add(current.adds[index])
+                Step.CHILD_COUNT -> return current.children.size
+                Step.OPEN_CHILD -> openChild(index)
+                Step.REGISTER -> register()
+                Step.WRITE -> current.archive.write(current.dest)
+                Step.VERIFY -> verifyOutput()
+                Step.CLOSE -> {
                     val done = frames.removeAt(frames.lastIndex)
                     done.close()
                     if (frames.isNotEmpty()) pending = done.dest
                 }
-                14 -> {
+                Step.ATTACH -> {
                     val file = pending ?: throw IOException("Missing verified child")
                     current.archive.add(current.children[index].key, file, resources, ::progress)
                     pending = null
                 }
-                15 -> export(index)
-                16 -> finish()
+                Step.EXPORT -> export(index)
+                Step.FINISH -> finish()
                 else -> throw IOException("Unknown pipeline operation: $op")
             }
             return 0

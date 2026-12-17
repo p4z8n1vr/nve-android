@@ -1,10 +1,12 @@
+# Gradle and Android
 .gradle/
-**/build/
+.kotlin/
+build/
 local.properties
 *.apk
 *.aab
 
-# Android native build
+# Android native build, CMake and Ninja
 .cxx/
 .externalNativeBuild/
 .cmake/
@@ -16,12 +18,17 @@ compile_commands.json
 .ninja_log
 build.ninja
 
-# Android build outputs
-build/
-.gradle/
-.kotlin/
-local.properties
-
-# IDE
+# Editors and local scripts
 .idea/
 *.iml
+.DS_Store
+__pycache__/
+*.py[cod]
+/nve-*.py
+/nve-*.patch
+
+# Local installers and game data
+/NVE-Android/
+*.oiv
+*.rpf
+libgtav.so

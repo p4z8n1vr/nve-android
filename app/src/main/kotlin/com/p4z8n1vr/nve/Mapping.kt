@@ -7,12 +7,12 @@ import org.w3c.dom.Element
 
 internal fun verify(ok: Boolean, message: String) { if (!ok) throw IOException(message) }
 internal fun key(s: String) = s.lowercase(Locale.ROOT)
-internal fun safePath(input: String, map: Boolean = false, leading: Boolean = true): String {
+internal fun safePath(input: String, leading: Boolean = true): String {
     val raw = input.trim().replace('\\', '/')
     verify(leading || !raw.startsWith('/'), "Absolute path: $input")
     val parts = raw.trimStart('/').split('/').filter { it.isNotEmpty() }
     verify(parts.isNotEmpty() && parts.all { it != "." && it != ".." && ':' !in it && it.none(Char::isISOControl) }, "Unsafe path: $input")
-    return parts.joinToString("/") { if (!map) it else when (key(it)) { "x64" -> "android"; "x64e.rpf" -> "androide.rpf"; else -> it } }
+    return parts.joinToString("/")
 }
 internal fun contained(root: File, path: String): File {
     val f = File(root, path).canonicalFile
@@ -36,13 +36,12 @@ internal class Plan {
     val adds = linkedMapOf<String, Add>()
     val nested = linkedMapOf<String, Plan>()
     val registrations = linkedSetOf<String>()
-    fun count(): Int = adds.size + registrations.size + nested.values.sumOf { it.count() }
+    fun isEmpty(): Boolean = adds.isEmpty() && registrations.isEmpty() && nested.values.all { it.isEmpty() }
     fun sources(): Sequence<String> = adds.values.asSequence().map { it.source } + nested.values.asSequence().flatMap { it.sources() }
 }
 internal class Mapping {
     val archives = linkedMapOf<String, Plan>()
     val externalDlc = linkedMapOf<String, String>()
-    var ignored = 0; var duplicates = 0; var rawAdds = 0
     fun sources() = archives.values.asSequence().flatMap { it.sources() }.toSet()
 
     companion object {
@@ -95,12 +94,8 @@ internal class Mapping {
                 "add" -> {
                     val target = path()
                     val a = Add(path(), target)
-                    m.rawAdds++
                     val old = stack.last().adds.putIfAbsent(key(target), a)
-                    if (old != null) {
-                        verify(old == a, "Conflicting mapping: $target")
-                        m.duplicates++
-                    }
+                    verify(old == null || old == a, "Conflicting mapping: $target")
                 }
                 "register" -> stack.last().registrations.add(ops.next())
                 "external" -> {
@@ -108,11 +103,11 @@ internal class Mapping {
                     verify(m.externalDlc.keys.none { it.equals(target, true) }, "Duplicate external DLC: $target")
                     m.externalDlc[target] = path()
                 }
-                "ignore" -> m.ignored++
+                "ignore" -> Unit
                 else -> throw IOException("Unknown native mapping operation")
             }
             verify(stack.isEmpty(), "Incomplete native plan")
-            m.archives.entries.removeAll { it.value.count() == 0 }
+            m.archives.entries.removeAll { it.value.isEmpty() }
             verify(m.archives.isNotEmpty(), "No RPF operations")
             for (p in m.archives.values) for (name in p.registrations)
                 verify(m.externalDlc.keys.any { it.equals("update/android/dlcpacks/$name/dlc.rpf", true) },

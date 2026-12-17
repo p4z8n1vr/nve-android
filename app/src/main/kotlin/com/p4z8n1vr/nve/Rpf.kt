@@ -7,9 +7,10 @@ import java.util.ArrayDeque
 internal class Rpf(file: File, private val ngKeys: () -> NgKeys? = { null },
                    private val archiveName: String = file.name) : Closeable {
     companion object {
-        const val MAGIC = 0x52504637L; const val OPEN = 0x4e45504fL; const val DIR = 0x7fffff00L
-        const val LIMIT = 0x7fffffL * 512; const val MAX_TOC = 32 * 1024 * 1024
-        fun align(n: Long) = (n + 511) and -512L
+        const val OPEN = 0x4e45504fL
+        const val DIR = 0x7fffff00L
+        const val LIMIT = 0x7fffffL * 512
+        const val MAX_TOC = 32 * 1024 * 1024
         fun u(b: ByteArray, p: Int, n: Int): Long = (0 until n).fold(0L) { v, i -> v or ((b[p+i].toLong() and 255) shl (8*i)) }
         fun read(f: RandomAccessFile, pos: Long, n: Int) = ByteArray(n).also { f.seek(pos); f.readFully(it) }
         fun resourceSize(flags: Long) = NativeArchive.metadata(3, ByteArray(16), flags)[0]

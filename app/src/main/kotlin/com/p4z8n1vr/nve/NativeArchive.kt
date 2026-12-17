@@ -12,65 +12,53 @@ internal object NativeArchive {
 
     private val loaded by lazy { System.loadLibrary("nve") }
 
-    private external fun runPipeline(roots: Int, dlcs: Int, register: Boolean,
-                                     callback: java.util.function.IntBinaryOperator)
-
-    fun pipeline(roots: Int, dlcs: Int, register: Boolean, callback: java.util.function.IntBinaryOperator) {
-        try {
-            loaded
-            runPipeline(roots, dlcs, register, callback)
-        } catch (e: LinkageError) {
-            throw IOException("Native patch pipeline unavailable: ${e.message}", e)
-        }
-    }
-
-    private external fun transformNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long)
-    private external fun expandBinary(data: ByteArray, size: Int): ByteArray
-
-    private inline fun <T> withNg(block: () -> T): T {
+    private inline fun <T> withNative(message: String, block: () -> T): T {
         try {
             loaded
             return block()
         } catch (e: LinkageError) {
-            throw IOException("Native NG processing unavailable: ${e.message}", e)
+            throw IOException("$message: ${e.message}", e)
         }
     }
 
-    fun decryptNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long) =
-        withNg { transformNg(data, material, name, size) }
+    private external fun runPipeline(roots: Int, dlcs: Int, register: Boolean,
+                                     callback: java.util.function.IntBinaryOperator)
 
-    fun expandCompatibility(data: ByteArray, size: Int) = withNg { expandBinary(data, size) }
+    fun pipeline(roots: Int, dlcs: Int, register: Boolean, callback: java.util.function.IntBinaryOperator) =
+        withNative("Native patch pipeline unavailable") {
+            runPipeline(roots, dlcs, register, callback)
+        }
+
+    private external fun transformNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long)
+    private external fun expandBinary(data: ByteArray, size: Int): ByteArray
+
+    fun decryptNg(data: ByteArray, material: ByteArray, name: ByteArray, size: Long) =
+        withNative("Native NG processing unavailable") { transformNg(data, material, name, size) }
+
+    fun expandCompatibility(data: ByteArray, size: Int) = withNative("Native NG processing unavailable") { expandBinary(data, size) }
 
     private external fun codec(op: Int, bytes: ByteArray, fields: LongArray, arg: Long, extra: Long)
 
     fun metadata(op: Int, bytes: ByteArray, arg: Long = 0, extra: Long = 0,
-                 fields: LongArray = LongArray(3)): LongArray {
-        try {
-            loaded
+                 fields: LongArray = LongArray(3)): LongArray =
+        withNative("Native RPF7 codec unavailable") {
             codec(op, bytes, fields, arg, extra)
-            return fields
-        } catch (e: LinkageError) {
-            throw IOException("Native RPF7 codec unavailable: ${e.message}", e)
+            fields
         }
-    }
 
     private external fun process(mode: Int, src: Int, from: Long, dst: Int,
                                  to: Long, stored: Long, expanded: Long)
 
     private fun run(mode: Int, src: RandomAccessFile, from: Long, dst: RandomAccessFile?,
-                    to: Long, stored: Long, expanded: Long) {
-        try {
-            loaded
+                    to: Long, stored: Long, expanded: Long) =
+        withNative("Cannot load libnve.so or JNI method") {
             ParcelFileDescriptor.dup(src.fd).use { input ->
                 if (dst == null) process(mode, input.fd, from, -1, to, stored, expanded)
                 else ParcelFileDescriptor.dup(dst.fd).use { output ->
                     process(mode, input.fd, from, output.fd, to, stored, expanded)
                 }
             }
-        } catch (e: LinkageError) {
-            throw IOException("Cannot load libnve.so or JNI method: ${e.message}", e)
         }
-    }
 
     fun copy(src: RandomAccessFile, from: Long, dst: RandomAccessFile, to: Long, size: Long) =
         run(COPY, src, from, dst, to, size, size)
@@ -84,28 +72,20 @@ internal object NativeArchive {
 
     private external fun compatCall(mode: Int, original: ByteArray, donor: ByteArray): ByteArray
 
-    fun compatibility(mode: Int, original: ByteArray, donor: ByteArray): ByteArray {
-        try {
-            loaded
-            return compatCall(mode, original, donor)
-        } catch (e: LinkageError) {
-            throw IOException("Native compatibility engine unavailable: ${e.message}", e)
+    fun compatibility(mode: Int, original: ByteArray, donor: ByteArray): ByteArray =
+        withNative("Native compatibility engine unavailable") {
+            compatCall(mode, original, donor)
         }
-    }
 
     private external fun oivCall(op: Int, src: Int, dst: Int, offset: Long, packed: Long,
                                  size: Long, crc: Long, method: Long, tokens: ByteArray?): ByteArray
 
     private fun callOiv(op: Int, src: Int = -1, dst: Int = -1, e: OivEntry? = null,
-                        tokens: ByteArray? = null): ByteArray {
-        try {
-            loaded
-            return oivCall(op, src, dst, e?.offset ?: 0L, e?.packed ?: 0L,
+                        tokens: ByteArray? = null): ByteArray =
+        withNative("Native OIV unavailable") {
+            oivCall(op, src, dst, e?.offset ?: 0L, e?.packed ?: 0L,
                 e?.size ?: 0L, e?.crc ?: 0L, e?.method ?: 0L, tokens)
-        } catch (error: LinkageError) {
-            throw IOException("Native OIV unavailable: ${error.message}", error)
         }
-    }
 
     private fun fields(bytes: ByteArray): Iterator<String> =
         bytes.decodeToString(throwOnInvalidSequence = true).removeSuffix("\u0000")
