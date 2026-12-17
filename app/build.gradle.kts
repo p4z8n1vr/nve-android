@@ -12,6 +12,24 @@ android {
         versionCode = 1
         versionName = "0.1.0-dev"
     }
+    val nveKeystore = System.getenv("NVE_KEYSTORE")?.takeIf { it.isNotBlank() }
+    val nveSigning = if (nveKeystore != null) {
+        signingConfigs.create("release") {
+            storeFile = project.file(nveKeystore)
+            storePassword = System.getenv("NVE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("NVE_KEY_ALIAS")
+            keyPassword = System.getenv("NVE_KEY_PASSWORD")
+        }
+    } else {
+        signingConfigs.getByName("debug")
+    }
+
+    signingConfigs.configureEach {
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+    }
+
     buildTypes {
         getByName("debug") {
             externalNativeBuild {
@@ -19,6 +37,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = nveSigning
             externalNativeBuild {
                 cmake { arguments.add("-DNVE_STRIP_RELEASE=ON") }
             }
