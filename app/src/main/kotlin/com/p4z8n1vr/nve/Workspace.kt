@@ -6,8 +6,6 @@ import android.os.ParcelFileDescriptor
 
 internal class Workspace(val root: File) {
     val input = File(root,"input"); val output = File(root,"output"); val mod = File(root,"mod")
-    private val localNgKeys by lazy { NgKeys.load(root) }
-    fun ngKeys(): NgKeys? = localNgKeys
     fun initialize() { for (f in listOf(root,input,output,contained(root,"lib"))) verify(f.isDirectory || f.mkdirs(),"Cannot create $f") }
     fun installers(): List<File> = root.listFiles()?.filter { it.isFile && it.extension.equals("oiv",true) }?.sortedBy { it.name } ?: emptyList()
     private fun <T> withOiv(oiv: File, block: (Int, List<OivEntry>) -> T): T =

@@ -43,6 +43,9 @@ internal object Patcher {
         private var writer: PrintWriter? = null
         private var ownsWork = false
         private var finished = false
+        // A session owns one immutable snapshot. A new run always rechecks the file.
+        private val library by lazy { NgKeys.load(workspace.root, ::progress) }
+        private fun ngKeys(): NgKeys? = library
 
         private fun progress(message: String) {
             writer?.let { it.println(message); it.flush() }
@@ -94,7 +97,7 @@ internal object Patcher {
         }
 
         private fun open(plan: Plan, logical: String, dest: File, src: File, identity: String = src.name) {
-            val archive = Rpf(src, workspace::ngKeys, identity)
+            val archive = Rpf(src, ::ngKeys, identity)
             try { frames.add(Frame(plan, logical, dest, work, archive)) }
             catch (e: Throwable) { archive.close(); throw e }
             if (archive.sourceEncryption == NgKeys.MODE) progress("NG TOC DECRYPTED $logical; writing OPEN")
@@ -159,7 +162,7 @@ internal object Patcher {
         private fun verifyOutput() {
             val f = current
             if (f.expected.isEmpty()) return
-            Rpf(f.dest, workspace::ngKeys).use { reopened ->
+            Rpf(f.dest, ::ngKeys).use { reopened ->
                 for ((target, merged) in f.expected) {
                     val entry = reopened.find(target) ?: throw IOException("Missing output $target")
                     verify(entry.a in 1L..4L*1024*1024, "Unexpected compatibility output size: $target")
@@ -174,7 +177,7 @@ internal object Patcher {
         private fun export(index: Int) {
             val (path, source) = external[index]
             progress("[DLC ${index+1}/${external.size}] $path")
-            Rpf(workspace.asset(source), workspace::ngKeys).use { archive ->
+            Rpf(workspace.asset(source), ::ngKeys).use { archive ->
                 if (archive.sourceEncryption == NgKeys.MODE) progress("NG TOC DECRYPTED $path; writing OPEN")
                 val renamed = archive.renamePlatformDirectories(::progress)
                 archive.write(destination(path))
@@ -200,8 +203,8 @@ internal object Patcher {
         override fun applyAsInt(op: Int, index: Int): Int {
             when (op) {
                 1 -> prepare()
-                2 -> Rpf(inputs.getValue(roots[index].key), workspace::ngKeys).use { }
-                3 -> Rpf(workspace.asset(external[index].second), workspace::ngKeys).use { }
+                2 -> Rpf(inputs.getValue(roots[index].key), ::ngKeys).use { }
+                3 -> Rpf(workspace.asset(external[index].second), ::ngKeys).use { }
                 4 -> begin()
                 5 -> {
                     val (path, plan) = roots[index]
