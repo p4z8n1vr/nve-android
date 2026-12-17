@@ -21,19 +21,19 @@ internal class NgKeys private constructor(private val material: ByteArray) {
         )
 
         private fun checkElf(file: RandomAccessFile) {
-            verify(file.length() >= 64, "Truncated libgtav.so")
+            verify(file.length() >= 64, R.string.error_library_truncated)
             val h = ByteArray(64)
             file.readFully(h)
             fun u(i: Int) = h[i].toInt() and 255
             verify(u(0) == 127 && u(1) == 69 && u(2) == 76 && u(3) == 70 &&
                 u(4) == 2 && u(5) == 1 && u(6) == 1 && u(16) == 3 && u(17) == 0 &&
-                u(18) == 183 && u(19) == 0, "Expected ARM64 ELF shared library: libgtav.so")
+                u(18) == 183 && u(19) == 0, R.string.error_library_format)
         }
 
-        fun load(root: File, log: (String) -> Unit): NgKeys? {
+        fun load(root: File, log: (PatchText) -> Unit): NgKeys? {
             val library = contained(root, "lib/libgtav.so")
             if (!library.exists()) return null
-            verify(library.isFile && library.canRead(), "Cannot read $library")
+            verify(library.isFile && library.canRead(), R.string.error_read_file, library)
             val result = ByteArray(END - BASE)
             RandomAccessFile(library, "r").use { file ->
                 checkElf(file)
@@ -45,7 +45,7 @@ internal class NgKeys private constructor(private val material: ByteArray) {
                 fun accept(index: Int, pos: Long) {
                     val block = blocks[index]
                     if (found[index] || pos < 0 || pos > size - block.length) return
-                    verify(++attempts <= 256, "Too many ambiguous NG data candidates")
+                    verify(++attempts <= 256, R.string.error_ng_candidates)
                     val start = block.offset - BASE
                     file.seek(pos)
                     file.readFully(result, start, block.length)
@@ -59,7 +59,7 @@ internal class NgKeys private constructor(private val material: ByteArray) {
                 for (i in blocks.indices) accept(i, blocks[i].offset.toLong())
                 val relocated = remaining != 0
                 if (relocated) {
-                    log("NG LIB: checking alternate ARM64 layout")
+                    log(PatchText(R.string.log_ng_alt))
                     // A rolling prefix only filters candidates. Require the entire
                     // block digest before accepting it, including across chunk boundaries.
                     val buffer = ByteArray(CHUNK + WINDOW - 1)
@@ -85,16 +85,16 @@ internal class NgKeys private constructor(private val material: ByteArray) {
                         pos += CHUNK
                     }
                 }
-                verify(file.length() == size, "libgtav.so changed during validation")
-                verify(remaining == 0, "Incompatible libgtav.so: ${blocks.size - remaining}/${blocks.size} NG blocks verified ($size bytes)")
-                log("NG LIB: verified 3/3 NG blocks ($size bytes, ${if (relocated) "relocated" else "standard"} layout)")
+                verify(file.length() == size, R.string.error_library_changed)
+                verify(remaining == 0, R.string.error_ng_blocks, blocks.size - remaining, blocks.size, size)
+                log(PatchText(if (relocated) R.string.log_ng_relocated else R.string.log_ng_standard, size))
             }
             return NgKeys(result)
         }
     }
     fun decrypt(data: ByteArray, name: String, size: Long): ByteArray {
         verify(name.isNotEmpty() && name.all { it.code in 1..255 } && size in 0..0xffffffffL,
-            "Invalid Fuzzy archive identity: $name ($size bytes)")
+            R.string.error_archive_identity, name, size)
         val identity = ByteArray(name.length) { name[it].code.toByte() }
         NativeArchive.decryptNg(data, material, identity, size)
         return data

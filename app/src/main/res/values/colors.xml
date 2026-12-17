@@ -1,0 +1,4 @@
+<resources>
+    <color name="archive_ready">#6ED798</color>
+    <color name="archive_warning">#F5B16E</color>
+</resources>

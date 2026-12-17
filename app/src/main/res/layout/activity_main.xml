@@ -1,0 +1,87 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@id/main_scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/screen_horizontal"
+        android:paddingVertical="@dimen/screen_vertical">
+
+        <TextView
+            style="@style/NveLabel"
+            android:text="@string/app_title"
+            android:textSize="@dimen/text_title" />
+
+        <TextView
+            style="@style/NveLabel"
+            android:text="@string/app_subtitle" />
+
+        <TextView
+            android:id="@id/workspace_path"
+            style="@style/NveLabel.Caption" />
+
+        <Button
+            android:id="@id/grant_access"
+            style="@style/NveControl"
+            android:text="@string/grant_access" />
+
+        <Button
+            android:id="@id/refresh_files"
+            style="@style/NveControl"
+            android:text="@string/refresh_files" />
+
+        <TextView
+            android:id="@id/oiv_label"
+            style="@style/NveLabel"
+            android:text="@string/oiv_missing" />
+
+        <TextView
+            android:id="@id/archive_status"
+            style="@style/NveLabel"
+            android:text="@string/archives_required"
+            android:textSize="@dimen/text_heading" />
+
+        <LinearLayout
+            android:id="@id/archive_rows"
+            style="@style/NveControl"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@id/dlc_summary"
+            style="@style/NveLabel.Row"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@id/output_warning"
+            style="@style/NveLabel"
+            android:text="@string/output_not_empty"
+            android:textColor="@color/archive_warning"
+            android:visibility="gone" />
+
+        <CheckBox
+            android:id="@id/register_dlcs"
+            style="@style/NveControl"
+            android:checked="true"
+            android:text="@string/register_dlcs" />
+
+        <CheckBox
+            android:id="@id/allow_raw"
+            style="@style/NveControl"
+            android:checked="false"
+            android:text="@string/allow_raw" />
+
+        <Button
+            android:id="@id/patch_files"
+            style="@style/NveControl"
+            android:text="@string/patch_files" />
+
+        <TextView
+            android:id="@id/patch_log"
+            style="@style/NveLabel.Caption"
+            android:text="@string/instructions"
+            android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

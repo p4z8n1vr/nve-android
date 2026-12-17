@@ -1,0 +1,15 @@
+<resources>
+    <item type="id" name="main_scroll" />
+    <item type="id" name="workspace_path" />
+    <item type="id" name="grant_access" />
+    <item type="id" name="refresh_files" />
+    <item type="id" name="oiv_label" />
+    <item type="id" name="archive_status" />
+    <item type="id" name="archive_rows" />
+    <item type="id" name="dlc_summary" />
+    <item type="id" name="output_warning" />
+    <item type="id" name="register_dlcs" />
+    <item type="id" name="allow_raw" />
+    <item type="id" name="patch_files" />
+    <item type="id" name="patch_log" />
+</resources>

@@ -25,8 +25,8 @@ internal object Patcher {
     }
 
     fun patch(oiv: File, mapping: Mapping, workspace: Workspace, registerDlc: Boolean,
-              resources: Boolean, log: (String) -> Unit): File =
-        Session(oiv, mapping, workspace, registerDlc, resources, log).use { it.execute() }
+              resources: Boolean, report: android.content.res.Resources, log: (PatchText) -> Unit): File =
+        Session(oiv, mapping, workspace, registerDlc, resources, report, log).use { it.execute() }
 
     private class Frame(val plan: Plan, val logical: String, val dest: File,
                         val work: File, val archive: Rpf) : Closeable {
@@ -37,7 +37,7 @@ internal object Patcher {
         fun temp(prefix: String, reserve: Boolean = false): File =
             File.createTempFile(prefix, ".tmp", work).also {
                 temps.add(it)
-                if (reserve) verify(it.delete(), "Cannot reserve $prefix")
+                if (reserve) verify(it.delete(), R.string.error_reserve, prefix)
             }
 
         override fun close() {
@@ -47,7 +47,7 @@ internal object Patcher {
 
     private class Session(
         val oiv: File, val mapping: Mapping, val workspace: Workspace,
-        val registerDlc: Boolean, val resources: Boolean, val log: (String) -> Unit
+        val registerDlc: Boolean, val resources: Boolean, val report: android.content.res.Resources, val log: (PatchText) -> Unit
     ) : IntBinaryOperator, Closeable {
         private val output = workspace.output
         private val work = File(output, ".work")
@@ -67,52 +67,52 @@ internal object Patcher {
         private val library by lazy { NgKeys.load(workspace.root, ::progress) }
         private fun ngKeys(): NgKeys? = library
 
-        private fun progress(message: String) {
-            writer?.let { it.println(message); it.flush() }
+        private fun progress(message: PatchText) {
+            writer?.let { it.println(message.render(report)); it.flush() }
             log(message)
         }
 
         fun execute(): File {
             try {
                 NativeArchive.pipeline(roots.size, external.size, registerDlc, this)
-                verify(finished, "Incomplete native patch session")
+                verify(finished, R.string.error_session)
                 return output
             } catch (e: Exception) {
                 val path = frames.lastOrNull()?.logical
-                progress("FAILED: ${path?.let { "$it: " }.orEmpty()}${e.message}")
+                progress(if (path == null) PatchText(R.string.log_failed, e) else PatchText(R.string.log_failed_path, path, e))
                 throw e
             }
         }
 
         private fun prepare() {
-            verify(output.listFiles()?.isEmpty() == true, "Output must be empty. Move previous results first.")
+            verify(output.listFiles()?.isEmpty() == true, R.string.error_empty_output)
             verify(inputs.values.all { it.isFile && it.canRead() } &&
-                inputs.values.map { it.canonicalFile }.distinct().size == inputs.size, "Missing or duplicate input archives")
+                inputs.values.map { it.canonicalFile }.distinct().size == inputs.size, R.string.error_input_archives)
             val destinations = inputs.keys.toList() + external.map { it.first }
-            verify(destinations.map(::key).distinct().size == destinations.size, "Duplicate output archive path")
+            verify(destinations.map(::key).distinct().size == destinations.size, R.string.error_output_path)
             workspace.extract(oiv, mapping, ::progress)
             for (source in mapping.sources()) {
                 val file = workspace.asset(source)
                 if (!resources && file.length() >= 4) RandomAccessFile(file, "r").use {
                     verify(Rpf.u(Rpf.read(it, 0, 4), 0, 4) != 0x37435352L,
-                        "Enable raw RSC7 import to apply this OIV: $source")
+                        R.string.error_enable_raw, source)
                 }
             }
         }
 
         private fun begin() {
-            verify(output.listFiles()?.isEmpty() == true && marker.createNewFile(), "Output changed during preflight")
-            marker.writeText("Do not use until SUCCESS.txt exists.\n")
-            verify(work.mkdir(), "Cannot create work folder")
+            verify(output.listFiles()?.isEmpty() == true && marker.createNewFile(), R.string.error_output_changed)
+            marker.writeText(report.getString(R.string.log_incomplete) + "\n")
+            verify(work.mkdir(), R.string.error_work_folder)
             ownsWork = true
             writer = File(output, "patch.log").printWriter()
-            progress("Native patch pipeline: ${roots.size} archives, ${external.size} external DLCs")
+            progress(PatchText(R.string.log_pipeline, roots.size, external.size))
         }
 
         private fun destination(path: String): File {
             val dest = contained(output, path)
-            val parent = dest.parentFile ?: throw IOException("Missing output parent: $path")
-            verify(parent.isDirectory || parent.mkdirs(), "Cannot create output folder: $path")
+            val parent = dest.parentFile ?: throw PatchFailure(PatchText(R.string.error_output_parent, path))
+            verify(parent.isDirectory || parent.mkdirs(), R.string.error_output_folder, path)
             return dest
         }
 
@@ -120,7 +120,7 @@ internal object Patcher {
             val archive = Rpf(src, ::ngKeys, identity)
             try { frames.add(Frame(plan, logical, dest, work, archive)) }
             catch (e: Throwable) { archive.close(); throw e }
-            if (archive.sourceEncryption == NgKeys.MODE) progress("NG TOC DECRYPTED $logical; writing OPEN")
+            if (archive.sourceEncryption == NgKeys.MODE) progress(PatchText(R.string.log_toc, logical))
         }
 
         private fun add(a: Add) {
@@ -130,20 +130,20 @@ internal object Patcher {
             val lights = target == "common/data/ai/weaponcomponents.meta"
             if (frames.size == 1 && key(f.logical) == "update/update.rpf" &&
                 (lights || target == "common/data/levels/gta5/weather.xml")) {
-                val entry = f.archive.find(a.target) ?: throw IOException("Missing original $target")
+                val entry = f.archive.find(a.target) ?: throw PatchFailure(PatchText(R.string.error_missing_original, target))
                 val original = f.temp("compat-original", true)
                 val merged = f.temp("compat-merged", true)
                 try {
                     f.archive.extractCompatibilityBinary(entry, original, ::progress)
                     XmlCompatibility.mergeCompatibility(original, source, merged, lights, ::progress)
                 } catch (e: Exception) {
-                    throw IOException("Compatibility conversion failed: $target: ${e.message}", e)
+                    throw PatchFailure(PatchText(R.string.error_compat_conversion, target, e), e)
                 }
                 source = merged
                 f.expected[a.target] = merged
             }
             if (a.target.endsWith(".rpf", true))
-                progress("WARN embedded RPF imported without internal platform conversion: ${a.target}")
+                progress(PatchText(R.string.log_embedded, a.target))
             f.archive.add(a.target, source, resources, ::progress)
         }
 
@@ -151,8 +151,8 @@ internal object Patcher {
             val parent = current
             val (path, plan) = parent.children[index]
             val logical = "${parent.logical}/$path"
-            progress("NESTED $logical")
-            val entry = parent.archive.find(path) ?: throw IOException("Missing nested RPF: $logical")
+            progress(PatchText(R.string.log_nested, logical))
+            val entry = parent.archive.find(path) ?: throw PatchFailure(PatchText(R.string.error_nested_archive, logical))
             val src = parent.temp("nested-original")
             parent.archive.extract(entry, src)
             // The parent owns the patched child until its own writer finishes.
@@ -163,17 +163,17 @@ internal object Patcher {
             val f = current
             if (f.plan.registrations.isEmpty()) return
             val target = "common/data/dlclist.xml"
-            val entry = f.archive.find(target) ?: throw IOException("Missing original $target")
+            val entry = f.archive.find(target) ?: throw PatchFailure(PatchText(R.string.error_missing_original, target))
             val limit = 2L * 1024 * 1024
-            verify(!entry.dir && !entry.resource && entry.a in 1L until limit, "Invalid dlclist binary or size")
+            verify(!entry.dir && !entry.resource && entry.a in 1L until limit, R.string.error_dlclist_binary)
             val src = f.temp("dlclist", true)
             val dst = f.temp("dlclist-new")
             if (entry.payload == null) f.archive.extractCompatibilityBinary(entry, src, ::progress)
             else f.archive.extract(entry, src)
-            verify(src.length() in 1L until limit, "Invalid dlclist size")
+            verify(src.length() in 1L until limit, R.string.error_dlclist_size)
             XmlCompatibility.validateCompatibilityXml(src)
             dst.writeText(XmlCompatibility.register(src.readText(), f.plan.registrations))
-            verify(dst.length() in 1L until limit, "Registered dlclist too large")
+            verify(dst.length() in 1L until limit, R.string.error_dlclist_limit)
             XmlCompatibility.validateCompatibilityXml(dst)
             f.archive.add(target, dst, false, ::progress)
             f.expected[target] = dst
@@ -184,38 +184,38 @@ internal object Patcher {
             if (f.expected.isEmpty()) return
             Rpf(f.dest, ::ngKeys).use { reopened ->
                 for ((target, merged) in f.expected) {
-                    val entry = reopened.find(target) ?: throw IOException("Missing output $target")
-                    verify(entry.a in 1L..4L*1024*1024, "Unexpected compatibility output size: $target")
+                    val entry = reopened.find(target) ?: throw PatchFailure(PatchText(R.string.error_missing_output, target))
+                    verify(entry.a in 1L..4L*1024*1024, R.string.error_compat_size, target)
                     val actual = f.temp("compat-verified")
                     reopened.extract(entry, actual)
-                    verify(merged.readBytes().contentEquals(actual.readBytes()), "Compatibility output mismatch: $target")
-                    progress("COMPAT VERIFIED: $target")
+                    verify(merged.readBytes().contentEquals(actual.readBytes()), R.string.error_compat_mismatch, target)
+                    progress(PatchText(R.string.log_compat, target))
                 }
             }
         }
 
         private fun export(index: Int) {
             val (path, source) = external[index]
-            progress("[DLC ${index+1}/${external.size}] $path")
+            progress(PatchText(R.string.log_dlc, index + 1, external.size, path))
             Rpf(workspace.asset(source), ::ngKeys).use { archive ->
-                if (archive.sourceEncryption == NgKeys.MODE) progress("NG TOC DECRYPTED $path; writing OPEN")
+                if (archive.sourceEncryption == NgKeys.MODE) progress(PatchText(R.string.log_toc, path))
                 val renamed = archive.renamePlatformDirectories(::progress)
                 archive.write(destination(path))
-                progress("EXPORTED $path ($renamed platform directories renamed)")
+                progress(PatchText(R.string.log_export, path, renamed))
             }
         }
 
         private fun finish() {
-            verify(frames.isEmpty() && pending == null && ownsWork, "Unfinished archive operations")
-            if (external.isNotEmpty()) progress(if (registerDlc)
-                "DLCs registered. Copy output/dlcpacks into the game's dlcpacks directory manually."
-                else "DLC registrations unchanged; external DLCs exported.")
-            verify(writer?.checkError() == false, "Cannot flush patch log")
-            verify(work.deleteRecursively(), "Cannot clean work folder")
+            verify(frames.isEmpty() && pending == null && ownsWork, R.string.error_unfinished)
+            if (external.isNotEmpty()) {
+                progress(PatchText(if (registerDlc) R.string.log_registered else R.string.log_unregistered))
+            }
+            verify(writer?.checkError() == false, R.string.error_log_write)
+            verify(work.deleteRecursively(), R.string.error_work_cleanup)
             ownsWork = false
             val success = File(output, "SUCCESS.txt")
-            marker.writeText("RPF structural patch complete. Runtime of this output not verified.\n")
-            verify(!success.exists() && marker.renameTo(success), "Cannot publish success marker")
+            marker.writeText(report.getString(R.string.log_success_marker) + "\n")
+            verify(!success.exists() && marker.renameTo(success), R.string.error_success_marker)
             finished = true
         }
 
@@ -227,7 +227,7 @@ internal object Patcher {
                 Step.BEGIN -> begin()
                 Step.OPEN_ROOT -> {
                     val (path, plan) = roots[index]
-                    progress("[${index+1}/${roots.size}] $path")
+                    progress(PatchText(R.string.log_archive, index + 1, roots.size, path))
                     open(plan, path, destination(path), inputs.getValue(path))
                 }
                 Step.ADD_COUNT -> return current.adds.size
@@ -243,22 +243,22 @@ internal object Patcher {
                     if (frames.isNotEmpty()) pending = done.dest
                 }
                 Step.ATTACH -> {
-                    val file = pending ?: throw IOException("Missing verified child")
+                    val file = pending ?: throw PatchFailure(PatchText(R.string.error_verified_child))
                     current.archive.add(current.children[index].key, file, resources, ::progress)
                     pending = null
                 }
                 Step.EXPORT -> export(index)
                 Step.FINISH -> finish()
-                else -> throw IOException("Unknown pipeline operation: $op")
+                else -> throw PatchFailure(PatchText(R.string.error_pipeline_operation, op))
             }
             return 0
         }
 
         override fun close() {
             for (frame in frames.asReversed()) {
-                try { frame.close() } catch (e: IOException) { writer?.println("WARN close: ${e.message}") }
+                try { frame.close() } catch (e: IOException) { writer?.println(report.getString(R.string.log_close, e.describe(report))) }
             }
-            if (ownsWork && !work.deleteRecursively()) writer?.println("WARN cannot clean .work")
+            if (ownsWork && !work.deleteRecursively()) writer?.println(report.getString(R.string.log_cleanup))
             writer?.close()
         }
     }
