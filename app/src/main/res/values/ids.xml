@@ -12,4 +12,11 @@
     <item type="id" name="allow_raw" />
     <item type="id" name="patch_files" />
     <item type="id" name="patch_log" />
+    <item type="id" name="archive_toggle" />
+    <item type="id" name="archive_progress" />
+    <item type="id" name="register_hint" />
+    <item type="id" name="patch_progress" />
+    <item type="id" name="copy_log" />
+    <item type="id" name="installer_name" />
+    <item type="id" name="log_title" />
 </resources>

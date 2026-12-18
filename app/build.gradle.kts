@@ -99,3 +99,8 @@ androidComponents {
         variant.packaging.jniLibs.keepDebugSymbols.add("**/libnve.so")
     }
 }
+
+dependencies {
+    implementation("com.google.android.material:material:1.14.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+}

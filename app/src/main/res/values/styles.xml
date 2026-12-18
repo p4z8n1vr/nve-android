@@ -1,20 +1,60 @@
 <resources>
+    <style name="NvePanel" parent="Widget.Material3.CardView.Filled">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">@dimen/section_gap</item>
+        <item name="cardCornerRadius">@dimen/panel_radius</item>
+        <item name="cardBackgroundColor">@color/nve_card</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+    <style name="NveStack">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="NveStack.Panel">
+        <item name="android:padding">@dimen/panel_padding</item>
+    </style>
+    <style name="NveLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+    </style>
     <style name="NveLabel">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:paddingVertical">@dimen/label_vertical</item>
-        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.BodyMedium</item>
+        <item name="android:textColor">@color/nve_muted</item>
+    </style>
+    <style name="NveLabel.Title">
+        <item name="android:textAppearance">@style/TextAppearance.Material3.TitleMedium</item>
+        <item name="android:textColor">@color/nve_text</item>
+        <item name="android:accessibilityHeading">true</item>
     </style>
     <style name="NveLabel.Caption">
-        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.BodySmall</item>
+        <item name="android:layout_marginTop">4dp</item>
     </style>
     <style name="NveLabel.Row">
-        <item name="android:textSize">@dimen/text_row</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.BodySmall</item>
+        <item name="android:paddingVertical">8dp</item>
         <item name="android:drawablePadding">@dimen/status_gap</item>
         <item name="android:gravity">center_vertical</item>
     </style>
-    <style name="NveControl">
+    <style name="NveIconButton" parent="Widget.Material3.Button.IconButton.Filled.Tonal">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="iconSize">22dp</item>
+        <item name="iconPadding">0dp</item>
+    </style>
+    <style name="NveSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="android:textColor">@color/nve_text</item>
+        <item name="switchPadding">12dp</item>
     </style>
 </resources>

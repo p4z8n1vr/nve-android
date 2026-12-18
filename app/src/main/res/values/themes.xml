@@ -1,3 +1,23 @@
 <resources>
-    <style name="Theme.Nve" parent="@android:style/Theme.Material.NoActionBar" />
+    <style name="Theme.Nve" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/nve_primary</item>
+        <item name="colorOnPrimary">@color/nve_on_primary</item>
+        <item name="colorPrimaryContainer">@color/nve_tonal</item>
+        <item name="colorOnPrimaryContainer">@color/nve_on_tonal</item>
+        <item name="colorSecondary">@color/nve_primary</item>
+        <item name="colorSecondaryContainer">@color/nve_tonal</item>
+        <item name="colorOnSecondaryContainer">@color/nve_on_tonal</item>
+        <item name="colorSurface">@color/nve_surface</item>
+        <item name="colorSurfaceContainer">@color/nve_card</item>
+        <item name="colorSurfaceContainerHigh">@color/nve_card</item>
+        <item name="colorOnSurface">@color/nve_text</item>
+        <item name="colorOnSurfaceVariant">@color/nve_muted</item>
+        <item name="colorOutlineVariant">@color/nve_line</item>
+        <item name="android:colorBackground">@color/nve_surface</item>
+        <item name="android:windowBackground">@color/nve_surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/nve_surface</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+    </style>
 </resources>

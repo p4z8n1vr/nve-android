@@ -1,4 +1,16 @@
 <resources>
-    <color name="archive_ready">#6ED798</color>
-    <color name="archive_warning">#F5B16E</color>
+    <color name="nve_surface">#F3F3FC</color>
+    <color name="nve_card">#FFFFFF</color>
+    <color name="nve_text">#1B1C30</color>
+    <color name="nve_muted">#55566C</color>
+    <color name="nve_line">#DCDDED</color>
+    <color name="nve_primary">#5045B6</color>
+    <color name="nve_on_primary">#FFFFFF</color>
+    <color name="nve_tonal">#E7E3FF</color>
+    <color name="nve_on_tonal">#372992</color>
+    <color name="archive_ready">#006B50</color>
+    <color name="archive_warning">#934400</color>
+    <bool name="light_bars">true</bool>
+    <color name="hero_base">#201943</color>
+    <color name="hero_accent">#FFBFAD</color>
 </resources>

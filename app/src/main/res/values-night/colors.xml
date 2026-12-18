@@ -1,0 +1,14 @@
+<resources>
+    <color name="nve_surface">#10111B</color>
+    <color name="nve_card">#1D1F30</color>
+    <color name="nve_text">#F2F0FF</color>
+    <color name="nve_muted">#BCBED7</color>
+    <color name="nve_line">#37394D</color>
+    <color name="nve_primary">#C4BCFF</color>
+    <color name="nve_on_primary">#271C76</color>
+    <color name="nve_tonal">#383265</color>
+    <color name="nve_on_tonal">#E1DCFF</color>
+    <color name="archive_ready">#72E2B7</color>
+    <color name="archive_warning">#FFB479</color>
+    <bool name="light_bars">false</bool>
+</resources>

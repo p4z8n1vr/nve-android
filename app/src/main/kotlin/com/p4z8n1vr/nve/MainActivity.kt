@@ -1,23 +1,28 @@
 package com.p4z8n1vr.nve
 
-import android.app.Activity
-import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.content.res.Configuration
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.p4z8n1vr.nve.databinding.ActivityMainBinding
 import com.p4z8n1vr.nve.databinding.ItemArchiveBinding
-import java.util.Locale
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
     private val workspace = Workspace(File("/storage/emulated/0/NVE-Android"))
     private val worker = Executors.newSingleThreadExecutor()
     private var busy = false
@@ -33,6 +38,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.root.setOnApplyWindowInsetsListener { view, insets ->
@@ -44,6 +50,25 @@ class MainActivity : Activity() {
         binding.grantAccess.setOnClickListener { requestAccess() }
         binding.refreshFiles.setOnClickListener { scan() }
         binding.patchFiles.setOnClickListener { startPatch() }
+        binding.archiveToggle.setOnClickListener {
+            expandArchives(binding.archiveRows.visibility != View.VISIBLE)
+        }
+        binding.copyLog.setOnClickListener {
+            val clip = ClipData.newPlainText(getString(R.string.log_title), binding.patchLog.text)
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+            if (Build.VERSION.SDK_INT < 33) {
+                Snackbar.make(binding.root, R.string.copied_log, Snackbar.LENGTH_SHORT)
+                    .setAnchorView(binding.patchFiles).show()
+            }
+        }
+    }
+
+    private fun expandArchives(expand: Boolean) {
+        binding.archiveRows.visibility = if (expand) View.VISIBLE else View.GONE
+        binding.archiveToggle.rotation = if (expand) 180f else 0f
+        binding.archiveToggle.contentDescription = getString(
+            if (expand) R.string.hide_archives else R.string.show_archives
+        )
     }
 
     override fun onResume() {
@@ -63,7 +88,9 @@ class MainActivity : Activity() {
     private fun controls() {
         val access = Environment.isExternalStorageManager()
         binding.grantAccess.isEnabled = !busy && !access
-        binding.grantAccess.setText(if (access) R.string.access_granted else R.string.grant_access)
+        binding.grantAccess.visibility = if (access) View.GONE else View.VISIBLE
+        binding.patchProgress.visibility = if (busy) View.VISIBLE else View.GONE
+        binding.patchFiles.setText(if (busy) R.string.patch_busy else R.string.patch_files)
         binding.refreshFiles.isEnabled = !busy && access
         binding.registerDlcs.isEnabled = !busy
         binding.allowRaw.isEnabled = !busy
@@ -77,6 +104,11 @@ class MainActivity : Activity() {
     private fun scan() {
         if (busy) return
         binding.archiveRows.removeAllViews()
+        expandArchives(false)
+        binding.archiveToggle.visibility = View.GONE
+        binding.archiveProgress.visibility = View.GONE
+        binding.registerHint.visibility = View.GONE
+        binding.installerName.setText(R.string.installer_generic)
         binding.dlcSummary.visibility = View.GONE
         binding.registerDlcs.visibility = View.GONE
         binding.outputWarning.visibility = View.GONE
@@ -97,9 +129,8 @@ class MainActivity : Activity() {
             }
             val file = files.single()
             val plan = workspace.mapping(file)
-            binding.oivLabel.text = plan.edition?.let {
-                getString(R.string.oiv_edition, getString(it), file.name)
-            } ?: getString(R.string.oiv_file, file.name)
+            binding.installerName.setText(plan.edition ?: R.string.installer_generic)
+            binding.oivLabel.text = getString(R.string.oiv_file, file.name)
             showArchives(plan)
             selected = file
             mapping = plan
@@ -127,12 +158,22 @@ class MainActivity : Activity() {
             binding.archiveRows.addView(row)
         }
         binding.archiveStatus.text = getString(R.string.archive_count, count, inputs.size)
+        binding.archiveToggle.visibility = View.VISIBLE
+        binding.archiveProgress.apply {
+            max = inputs.size
+            progress = count
+            visibility = View.VISIBLE
+        }
+        expandArchives(count < inputs.size && !busy)
         val packs = plan.externalDlc.size
         if (packs > 0) {
             binding.dlcSummary.text = resources.getQuantityString(R.plurals.external_dlcs, packs, packs)
             binding.dlcSummary.visibility = View.VISIBLE
         }
-        if (plan.hasRegistrations) binding.registerDlcs.visibility = View.VISIBLE
+        if (plan.hasRegistrations) {
+            binding.registerDlcs.visibility = View.VISIBLE
+            binding.registerHint.visibility = View.VISIBLE
+        }
         if (workspace.output.listFiles()?.isNotEmpty() == true) binding.outputWarning.visibility = View.VISIBLE
     }
 
@@ -141,14 +182,18 @@ class MainActivity : Activity() {
         val plan = mapping ?: return
         val registerDlc = plan.hasRegistrations && binding.registerDlcs.isChecked
         val allowRaw = binding.allowRaw.isChecked
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.confirm_title)
             .setMessage(if (plan.externalDlc.isEmpty()) R.string.confirm_archives_only else R.string.confirm_message)
             .setNegativeButton(R.string.cancel_patch, null)
             .setPositiveButton(R.string.confirm_patch) { _, _ ->
                 busy = true
                 controls()
+                expandArchives(false)
                 binding.patchLog.text = ""
+                binding.copyLog.visibility = View.GONE
+                binding.logTitle.setText(R.string.patch_busy)
+                scrollToLog()
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 worker.execute { patch(file, plan, registerDlc, allowRaw) }
             }
@@ -156,6 +201,7 @@ class MainActivity : Activity() {
     }
 
     private fun patch(file: File, plan: Mapping, registerDlc: Boolean, allowRaw: Boolean) {
+        var result = R.string.patch_failed
         try {
             val fresh = workspace.mapping(file)
             check(fresh.matches(plan)) { getString(R.string.oiv_changed) }
@@ -163,21 +209,36 @@ class MainActivity : Activity() {
                 log(it.render(resources))
             }
             log(getString(R.string.patch_success, output.path))
+            result = R.string.patch_done
         } catch (e: Exception) {
             log(getString(R.string.patch_error, e.describe(resources)))
         } finally {
             runOnUiThread {
                 busy = false
+                binding.logTitle.setText(result)
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 scan()
             }
         }
     }
 
+    private val followLog = Runnable {
+        val scroll = binding.mainScroll
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+    }
+
+    private fun scrollToLog() {
+        binding.mainScroll.removeCallbacks(followLog)
+        binding.mainScroll.post(followLog)
+    }
+
     private fun log(message: String) {
         runOnUiThread {
+            val follow = !binding.mainScroll.canScrollVertically(1)
+            binding.copyLog.visibility = View.VISIBLE
             val previous = binding.patchLog.text.toString().takeLast(18_000)
             binding.patchLog.text = "$previous$message\n"
+            if (follow) scrollToLog()
         }
     }
 }

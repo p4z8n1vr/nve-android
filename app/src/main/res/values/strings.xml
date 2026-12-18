@@ -1,23 +1,21 @@
 <resources>
     <string name="app_name" translatable="false">NVE Patcher</string>
     <string name="app_title" translatable="false">NVE Patcher</string>
-    <string name="app_subtitle">RPF patcher · Fuzzy / Legacy</string>
+    <string name="app_subtitle">GTA V  /  FUZZY</string>
     <string name="grant_access">Grant all-files access</string>
-    <string name="access_granted">All-files access granted</string>
     <string name="access_required">Storage permission required</string>
     <string name="refresh_files">Refresh files</string>
-    <string name="oiv_missing">OIV: not found</string>
-    <string name="oiv_unavailable">OIV: unavailable</string>
+    <string name="oiv_missing">No installer found</string>
+    <string name="oiv_unavailable">Installer unavailable</string>
     <string name="oiv_multiple">Multiple OIV files: keep exactly one</string>
     <string name="oiv_prompt">Add one .oiv to NVE-Android/</string>
     <string name="edition_lite" translatable="false">NaturalVision Lite</string>
     <string name="edition_classic" translatable="false">NaturalVision Evolved Classic</string>
-    <string name="oiv_edition">%1$s\nOIV: %2$s</string>
     <string name="confirm_archives_only">The patcher will extract the OIV to mod/ and write patched copies to output/. Original archives in input/ will stay intact. No external DLC packs will be exported. Raw PC resources may be incompatible with Fuzzy.</string>
     <string name="oiv_file">OIV: %1$s</string>
     <string name="oiv_changed">OIV changed. Refresh required.</string>
     <string name="archives_required">Required archives</string>
-    <string name="archive_count">%1$d / %2$d required RPFs</string>
+    <string name="archive_count">%1$d of %2$d archives ready</string>
     <string name="archive_ready">Available: %1$s</string>
     <string name="archive_missing">Missing or unreadable: %1$s</string>
     <plurals name="external_dlcs">
@@ -25,10 +23,10 @@
         <item quantity="other">%1$d external DLCs: auto-export to output/dlcpacks/</item>
     </plurals>
     <string name="output_not_empty">Output is not empty. Move previous results before patching.</string>
-    <string name="register_dlcs">Register exported DLCs in dlclist.xml</string>
-    <string name="allow_raw">Allow raw PC RSC7 import (experimental)</string>
+    <string name="register_dlcs">Register exported DLCs</string>
+    <string name="allow_raw">Allow raw PC RSC7 import</string>
     <string name="patch_files">Extract OIV &amp; patch RPFs</string>
-    <string name="instructions">Place one .oiv in NVE-Android/ and original RPFs in input/. Output must be empty.</string>
+    <string name="instructions">Place one .oiv in NVE-Android/ and the required RPFs in input/. Keep output/ empty.</string>
     <string name="confirm_title">Patch archive copies?</string>
     <string name="confirm_message">Original RPFs in input/ will not be modified. The OIV will be extracted to mod/. External DLCs will be repacked (x64 → android) into output/dlcpacks/. PC resources may not be compatible with Fuzzy. No format conversion is performed.</string>
     <string name="confirm_patch">Patch</string>
@@ -36,4 +34,16 @@
     <string name="patch_error">ERROR: %1$s</string>
     <string name="patch_success">SUCCESS: %1$s</string>
     <string name="cancel_patch">Cancel</string>
+    <string name="installer_generic">OIV installer</string>
+    <string name="patch_options">Patch options</string>
+    <string name="raw_hint">Experimental. PC resources are copied without conversion.</string>
+    <string name="register_hint">Update dlclist.xml to load the exported packs.</string>
+    <string name="show_archives">Show archive paths</string>
+    <string name="hide_archives">Hide archive paths</string>
+    <string name="log_title">Activity</string>
+    <string name="copy_log">Copy log</string>
+    <string name="copied_log">Log copied</string>
+    <string name="patch_busy">Patching…</string>
+    <string name="patch_done">Patch complete</string>
+    <string name="patch_failed">Patch failed</string>
 </resources>

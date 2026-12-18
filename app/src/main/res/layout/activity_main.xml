@@ -1,87 +1,155 @@
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@id/main_scroll"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/nve_surface">
 
-    <LinearLayout
+    <ScrollView
+        android:id="@id/main_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
         android:paddingHorizontal="@dimen/screen_horizontal"
-        android:paddingVertical="@dimen/screen_vertical">
+        android:paddingBottom="@dimen/section_gap">
 
-        <TextView
-            style="@style/NveLabel"
-            android:text="@string/app_title"
-            android:textSize="@dimen/text_title" />
+        <LinearLayout style="@style/NveStack">
+            <com.google.android.material.card.MaterialCardView
+                style="@style/NvePanel"
+                app:cardBackgroundColor="@color/hero_base">
 
-        <TextView
-            style="@style/NveLabel"
-            android:text="@string/app_subtitle" />
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hero_height">
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:importantForAccessibility="no"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/nve_horizon" />
 
-        <TextView
-            android:id="@id/workspace_path"
-            style="@style/NveLabel.Caption" />
+                    <LinearLayout style="@style/NveStack.Panel"
+                        android:layout_gravity="center_vertical">
+                        <TextView
+                            style="@style/NveLabel"
+                            android:text="@string/app_subtitle"
+                            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                            android:textColor="@color/hero_accent"
+                            android:letterSpacing="0.12" />
+                        <TextView
+                            style="@style/NveLabel.Title"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/app_title"
+                            android:textAppearance="@style/TextAppearance.Material3.HeadlineMedium"
+                            android:textStyle="bold"
+                            android:textColor="@android:color/white" />
+                    </LinearLayout>
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        <Button
-            android:id="@id/grant_access"
-            style="@style/NveControl"
-            android:text="@string/grant_access" />
+            <com.google.android.material.card.MaterialCardView style="@style/NvePanel">
+                <LinearLayout style="@style/NveStack.Panel">
+                    <LinearLayout style="@style/NveLine">
+                        <LinearLayout style="@style/NveStack"
+                            android:layout_width="0dp" android:layout_weight="1"
+                            android:layout_marginEnd="8dp">
+                            <TextView android:id="@id/installer_name"
+                                style="@style/NveLabel.Title" android:text="@string/installer_generic" />
+                            <TextView android:id="@id/oiv_label" style="@style/NveLabel.Caption"
+                                android:text="@string/oiv_unavailable" />
+                        </LinearLayout>
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@id/refresh_files" style="@style/NveIconButton"
+                            android:contentDescription="@string/refresh_files"
+                            android:tooltipText="@string/refresh_files"
+                            app:icon="@drawable/ic_nve_refresh" />
+                    </LinearLayout>
+                    <TextView android:id="@id/workspace_path"
+                        style="@style/NveLabel.Caption"
+                        android:gravity="center_vertical" android:drawablePadding="8dp"
+                        android:layout_marginTop="12dp" android:textIsSelectable="true"
+                        android:drawableStart="@drawable/ic_nve_folder" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@id/grant_access" style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp" android:text="@string/grant_access" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        <Button
-            android:id="@id/refresh_files"
-            style="@style/NveControl"
-            android:text="@string/refresh_files" />
+            <com.google.android.material.card.MaterialCardView style="@style/NvePanel">
+                <LinearLayout style="@style/NveStack.Panel">
+                    <LinearLayout style="@style/NveLine">
+                        <TextView style="@style/NveLabel.Title"
+                            android:text="@string/archives_required"
+                            android:drawableStart="@drawable/ic_nve_archive" android:drawablePadding="10dp"
+                            android:gravity="center_vertical" android:layout_width="0dp" android:layout_weight="1" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@id/archive_toggle" style="@style/NveIconButton"
+                            android:visibility="gone" android:contentDescription="@string/show_archives"
+                            app:icon="@drawable/ic_nve_expand" />
+                    </LinearLayout>
+                    <TextView android:id="@id/archive_status" style="@style/NveLabel"
+                        android:layout_marginTop="4dp" />
+                    <com.google.android.material.progressindicator.LinearProgressIndicator
+                        android:id="@id/archive_progress" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                        app:trackThickness="8dp" app:trackCornerRadius="4dp"
+                        app:trackColor="@color/nve_line" android:visibility="gone" />
+                    <TextView android:id="@id/dlc_summary" style="@style/NveLabel.Caption"
+                        android:layout_marginTop="10dp" android:visibility="gone" />
+                    <TextView android:id="@id/output_warning" style="@style/NveLabel"
+                        android:text="@string/output_not_empty" android:layout_marginTop="10dp"
+                        android:textColor="@color/archive_warning" android:visibility="gone" />
+                    <LinearLayout android:id="@id/archive_rows" style="@style/NveStack"
+                        android:layout_marginTop="8dp" android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@id/oiv_label"
-            style="@style/NveLabel"
-            android:text="@string/oiv_missing" />
+            <com.google.android.material.card.MaterialCardView style="@style/NvePanel">
+                <LinearLayout style="@style/NveStack.Panel">
+                    <TextView style="@style/NveLabel.Title" android:text="@string/patch_options" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@id/register_dlcs" style="@style/NveSwitch"
+                        android:checked="true" android:text="@string/register_dlcs" />
+                    <TextView android:id="@id/register_hint" style="@style/NveLabel.Caption"
+                        android:layout_marginTop="0dp" android:text="@string/register_hint" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@id/allow_raw" style="@style/NveSwitch"
+                        android:checked="false" android:text="@string/allow_raw" />
+                    <TextView style="@style/NveLabel.Caption" android:layout_marginTop="0dp"
+                        android:text="@string/raw_hint" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:id="@id/archive_status"
-            style="@style/NveLabel"
-            android:text="@string/archives_required"
-            android:textSize="@dimen/text_heading" />
+            <com.google.android.material.card.MaterialCardView style="@style/NvePanel">
+                <LinearLayout style="@style/NveStack.Panel">
+                    <LinearLayout style="@style/NveLine">
+                        <TextView android:id="@id/log_title" style="@style/NveLabel.Title"
+                            android:layout_width="0dp" android:layout_weight="1"
+                            android:accessibilityLiveRegion="polite" android:text="@string/log_title" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@id/copy_log" style="@style/NveIconButton"
+                            android:visibility="gone" android:contentDescription="@string/copy_log"
+                            android:tooltipText="@string/copy_log" app:icon="@drawable/ic_nve_copy" />
+                    </LinearLayout>
+                    <TextView android:id="@id/patch_log" style="@style/NveLabel.Caption"
+                        android:text="@string/instructions" android:textIsSelectable="true" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </ScrollView>
 
-        <LinearLayout
-            android:id="@id/archive_rows"
-            style="@style/NveControl"
-            android:orientation="vertical" />
-
-        <TextView
-            android:id="@id/dlc_summary"
-            style="@style/NveLabel.Row"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@id/output_warning"
-            style="@style/NveLabel"
-            android:text="@string/output_not_empty"
-            android:textColor="@color/archive_warning"
-            android:visibility="gone" />
-
-        <CheckBox
-            android:id="@id/register_dlcs"
-            style="@style/NveControl"
-            android:checked="true"
-            android:text="@string/register_dlcs" />
-
-        <CheckBox
-            android:id="@id/allow_raw"
-            style="@style/NveControl"
-            android:checked="false"
-            android:text="@string/allow_raw" />
-
-        <Button
-            android:id="@id/patch_files"
-            style="@style/NveControl"
-            android:text="@string/patch_files" />
-
-        <TextView
-            android:id="@id/patch_log"
-            style="@style/NveLabel.Caption"
-            android:text="@string/instructions"
-            android:textIsSelectable="true" />
-    </LinearLayout>
-</ScrollView>
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@id/patch_progress"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:indeterminate="true" android:visibility="gone" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@id/patch_files" style="@style/Widget.Material3.Button"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/screen_horizontal"
+        android:layout_marginVertical="8dp" android:minHeight="@dimen/action_height"
+        android:text="@string/patch_files" android:enabled="false"
+        app:icon="@drawable/ic_nve_patch" app:iconGravity="textStart" />
+</LinearLayout>

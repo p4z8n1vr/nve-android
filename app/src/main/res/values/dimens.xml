@@ -1,12 +1,10 @@
 <resources>
     <dimen name="screen_horizontal">16dp</dimen>
-    <dimen name="screen_vertical">20dp</dimen>
-    <dimen name="label_vertical">5dp</dimen>
-    <dimen name="status_size">16dp</dimen>
-    <dimen name="status_gap">6dp</dimen>
-    <dimen name="text_title">28sp</dimen>
-    <dimen name="text_heading">18sp</dimen>
-    <dimen name="text_body">14sp</dimen>
-    <dimen name="text_row">13sp</dimen>
-    <dimen name="text_caption">12sp</dimen>
+    <dimen name="section_gap">12dp</dimen>
+    <dimen name="panel_padding">18dp</dimen>
+    <dimen name="panel_radius">24dp</dimen>
+    <dimen name="status_size">18dp</dimen>
+    <dimen name="status_gap">10dp</dimen>
+    <dimen name="hero_height">132dp</dimen>
+    <dimen name="action_height">56dp</dimen>
 </resources>

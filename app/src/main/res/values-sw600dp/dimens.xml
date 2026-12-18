@@ -1,0 +1,5 @@
+<resources>
+    <dimen name="screen_horizontal">56dp</dimen>
+    <dimen name="panel_padding">24dp</dimen>
+    <dimen name="hero_height">172dp</dimen>
+</resources>
