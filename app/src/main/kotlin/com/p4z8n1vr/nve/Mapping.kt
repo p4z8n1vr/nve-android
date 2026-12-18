@@ -31,14 +31,22 @@ internal fun parseXml(input: InputStream): Element {
 }
 internal fun Element.elements(): List<Element> = (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
 internal data class Add(val source: String, val target: String)
-internal class Plan {
-    val adds = linkedMapOf<String, Add>()
-    val nested = linkedMapOf<String, Plan>()
-    val registrations = linkedSetOf<String>()
+internal data class Plan(
+    val adds: MutableMap<String, Add> = linkedMapOf(),
+    val nested: MutableMap<String, Plan> = linkedMapOf(),
+    val registrations: MutableSet<String> = linkedSetOf()
+) {
     fun isEmpty(): Boolean = adds.isEmpty() && registrations.isEmpty() && nested.values.all { it.isEmpty() }
     fun sources(): Sequence<String> = adds.values.asSequence().map { it.source } + nested.values.asSequence().flatMap { it.sources() }
 }
-internal class Mapping {
+internal class Mapping private constructor(val edition: Int?) {
+    // Package metadata identifies the edition for display only. The assembly
+    // determines every archive, asset and registration, including future revisions.
+    val hasRegistrations: Boolean get() = archives.values.any { it.registrations.isNotEmpty() }
+
+    fun matches(other: Mapping): Boolean =
+        edition == other.edition && archives == other.archives && externalDlc == other.externalDlc
+
     val archives = linkedMapOf<String, Plan>()
     val externalDlc = linkedMapOf<String, String>()
     fun sources() = archives.values.asSequence().flatMap { it.sources() }.toSet()
@@ -76,9 +84,16 @@ internal class Mapping {
         }
 
         fun read(input: InputStream): Mapping {
-            val m = Mapping()
             val root = parseXml(input)
             verify(root.tagName == "package" && root.getAttribute("target") == "Five", R.string.error_assembly_game)
+            val name = root.elements().singleOrNull { it.tagName == "metadata" }
+                ?.elements()?.singleOrNull { it.tagName == "name" }?.textContent?.trim().orEmpty()
+            val edition = when (key(name)) {
+                "naturalvision lite", "naturalvision evolved - lite edition" -> R.string.edition_lite
+                "naturalvision evolved - classic edition" -> R.string.edition_classic
+                else -> null
+            }
+            val m = Mapping(edition)
             val content = root.elements().singleOrNull { it.tagName == "content" }
                 ?: throw PatchFailure(PatchText(R.string.error_assembly_content))
             val ops = NativeArchive.operations(encode(content))

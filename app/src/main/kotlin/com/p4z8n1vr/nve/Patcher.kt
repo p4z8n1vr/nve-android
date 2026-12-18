@@ -26,7 +26,7 @@ internal object Patcher {
 
     fun patch(oiv: File, mapping: Mapping, workspace: Workspace, registerDlc: Boolean,
               resources: Boolean, report: android.content.res.Resources, log: (PatchText) -> Unit): File =
-        Session(oiv, mapping, workspace, registerDlc, resources, report, log).use { it.execute() }
+        Session(oiv, mapping, workspace, registerDlc && mapping.hasRegistrations, resources, report, log).use { it.execute() }
 
     private class Frame(val plan: Plan, val logical: String, val dest: File,
                         val work: File, val archive: Rpf) : Closeable {
@@ -106,6 +106,7 @@ internal object Patcher {
             verify(work.mkdir(), R.string.error_work_folder)
             ownsWork = true
             writer = File(output, "patch.log").printWriter()
+            mapping.edition?.let { progress(PatchText(R.string.log_edition, PatchText(it))) }
             progress(PatchText(R.string.log_pipeline, roots.size, external.size))
         }
 

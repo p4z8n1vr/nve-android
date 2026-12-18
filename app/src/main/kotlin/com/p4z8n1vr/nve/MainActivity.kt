@@ -78,6 +78,7 @@ class MainActivity : Activity() {
         if (busy) return
         binding.archiveRows.removeAllViews()
         binding.dlcSummary.visibility = View.GONE
+        binding.registerDlcs.visibility = View.GONE
         binding.outputWarning.visibility = View.GONE
         selected = null
         mapping = null
@@ -96,7 +97,9 @@ class MainActivity : Activity() {
             }
             val file = files.single()
             val plan = workspace.mapping(file)
-            binding.oivLabel.text = getString(R.string.oiv_file, file.name)
+            binding.oivLabel.text = plan.edition?.let {
+                getString(R.string.oiv_edition, getString(it), file.name)
+            } ?: getString(R.string.oiv_file, file.name)
             showArchives(plan)
             selected = file
             mapping = plan
@@ -125,19 +128,22 @@ class MainActivity : Activity() {
         }
         binding.archiveStatus.text = getString(R.string.archive_count, count, inputs.size)
         val packs = plan.externalDlc.size
-        binding.dlcSummary.text = resources.getQuantityString(R.plurals.external_dlcs, packs, packs)
-        binding.dlcSummary.visibility = View.VISIBLE
+        if (packs > 0) {
+            binding.dlcSummary.text = resources.getQuantityString(R.plurals.external_dlcs, packs, packs)
+            binding.dlcSummary.visibility = View.VISIBLE
+        }
+        if (plan.hasRegistrations) binding.registerDlcs.visibility = View.VISIBLE
         if (workspace.output.listFiles()?.isNotEmpty() == true) binding.outputWarning.visibility = View.VISIBLE
     }
 
     private fun startPatch() {
         val file = selected ?: return
         val plan = mapping ?: return
-        val registerDlc = binding.registerDlcs.isChecked
+        val registerDlc = plan.hasRegistrations && binding.registerDlcs.isChecked
         val allowRaw = binding.allowRaw.isChecked
         AlertDialog.Builder(this)
             .setTitle(R.string.confirm_title)
-            .setMessage(R.string.confirm_message)
+            .setMessage(if (plan.externalDlc.isEmpty()) R.string.confirm_archives_only else R.string.confirm_message)
             .setNegativeButton(R.string.cancel_patch, null)
             .setPositiveButton(R.string.confirm_patch) { _, _ ->
                 busy = true
@@ -152,7 +158,7 @@ class MainActivity : Activity() {
     private fun patch(file: File, plan: Mapping, registerDlc: Boolean, allowRaw: Boolean) {
         try {
             val fresh = workspace.mapping(file)
-            check(fresh.archives.keys == plan.archives.keys) { getString(R.string.oiv_changed) }
+            check(fresh.matches(plan)) { getString(R.string.oiv_changed) }
             val output = Patcher.patch(file, fresh, workspace, registerDlc, allowRaw, reportStrings) {
                 log(it.render(resources))
             }

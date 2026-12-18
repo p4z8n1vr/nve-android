@@ -10,6 +10,10 @@
     <string name="oiv_unavailable">OIV: unavailable</string>
     <string name="oiv_multiple">Multiple OIV files: keep exactly one</string>
     <string name="oiv_prompt">Add one .oiv to NVE-Android/</string>
+    <string name="edition_lite" translatable="false">NaturalVision Lite</string>
+    <string name="edition_classic" translatable="false">NaturalVision Evolved Classic</string>
+    <string name="oiv_edition">%1$s\nOIV: %2$s</string>
+    <string name="confirm_archives_only">The patcher will extract the OIV to mod/ and write patched copies to output/. Original archives in input/ will stay intact. No external DLC packs will be exported. Raw PC resources may be incompatible with Fuzzy.</string>
     <string name="oiv_file">OIV: %1$s</string>
     <string name="oiv_changed">OIV changed. Refresh required.</string>
     <string name="archives_required">Required archives</string>

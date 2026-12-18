@@ -31,4 +31,5 @@
     <string name="log_weapon">WEAPON COMPAT: native=%1$s, NVE=%2$s, visual changes=%3$s, extra NVE ignored=%4$s, native-only retained=%5$s</string>
     <string name="log_weather">WEATHER COMPAT %1$s: native=%2$s, NVE=%3$s, numeric changes=%4$s, extra NVE entries ignored=%5$s</string>
     <string name="log_weather_total">WEATHER COMPAT: %1$s numeric changes; native names, references and cycles retained</string>
+    <string name="log_edition">Package: %1$s</string>
 </resources>
