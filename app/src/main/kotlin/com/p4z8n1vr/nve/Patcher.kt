@@ -24,9 +24,9 @@ internal object Patcher {
         const val FINISH = 16
     }
 
-    fun patch(oiv: File, mapping: Mapping, workspace: Workspace, registerDlc: Boolean,
+    fun patch(mapping: Mapping, workspace: Workspace, registerDlc: Boolean,
               resources: Boolean, report: android.content.res.Resources, log: (PatchText) -> Unit): File =
-        Session(oiv, mapping, workspace, registerDlc && mapping.hasRegistrations, resources, report, log).use { it.execute() }
+        Session(mapping, workspace, registerDlc && mapping.hasRegistrations, resources, report, log).use { it.execute() }
 
     private class Frame(val plan: Plan, val logical: String, val dest: File,
                         val work: File, val archive: Rpf) : Closeable {
@@ -46,13 +46,14 @@ internal object Patcher {
     }
 
     private class Session(
-        val oiv: File, val mapping: Mapping, val workspace: Workspace,
+        val mapping: Mapping, val workspace: Workspace,
         val registerDlc: Boolean, val resources: Boolean, val report: android.content.res.Resources, val log: (PatchText) -> Unit
     ) : IntBinaryOperator, Closeable {
         private val output = workspace.output
         private val work = File(output, ".work")
         private val marker = File(output, "INCOMPLETE.txt")
         private val roots = mapping.archives.entries.toList()
+        private var packed = emptyMap<String, Workspace.PackedDlc>()
         private val inputs = workspace.inputs(mapping)
         private val external = mapping.externalDlc.map { (target, source) ->
             "dlcpacks/${target.split('/')[3]}/dlc.rpf" to source
@@ -90,7 +91,7 @@ internal object Patcher {
                 inputs.values.map { it.canonicalFile }.distinct().size == inputs.size, R.string.error_input_archives)
             val destinations = inputs.keys.toList() + external.map { it.first }
             verify(destinations.map(::key).distinct().size == destinations.size, R.string.error_output_path)
-            workspace.extract(oiv, mapping, ::progress)
+            packed = workspace.extract(mapping, ::progress)
             for (source in mapping.sources()) {
                 val file = workspace.asset(source)
                 if (!resources && file.length() >= 4) RandomAccessFile(file, "r").use {
@@ -198,11 +199,20 @@ internal object Patcher {
         private fun export(index: Int) {
             val (path, source) = external[index]
             progress(PatchText(R.string.log_dlc, index + 1, external.size, path))
-            Rpf(workspace.asset(source), ::ngKeys).use { archive ->
-                if (archive.sourceEncryption == NgKeys.MODE) progress(PatchText(R.string.log_toc, path))
-                val renamed = archive.renamePlatformDirectories(::progress)
-                archive.write(destination(path))
-                progress(PatchText(R.string.log_export, path, renamed))
+            val entry = packed[source]
+            val temp = if (entry != null) File.createTempFile("dlc-", ".rpf", work) else null
+            try {
+                if (entry != null) entry.unpack(checkNotNull(temp))
+                Rpf(temp ?: workspace.asset(source), ::ngKeys, "dlc.rpf").use { archive ->
+                    if (archive.sourceEncryption == NgKeys.MODE) progress(PatchText(R.string.log_toc, path))
+                    val renamed = archive.renamePlatformDirectories(::progress)
+                    archive.write(destination(path))
+                    progress(PatchText(R.string.log_export, path, renamed))
+                }
+            } catch (e: Exception) {
+                throw PatchFailure(PatchText(R.string.error_oiv_detail, path, e), e)
+            } finally {
+                temp?.delete()
             }
         }
 
@@ -224,7 +234,12 @@ internal object Patcher {
             when (op) {
                 Step.EXTRACT -> prepare()
                 Step.CHECK_INPUT -> Rpf(inputs.getValue(roots[index].key), ::ngKeys).use { }
-                Step.CHECK_DLC -> Rpf(workspace.asset(external[index].second), ::ngKeys).use { }
+                Step.CHECK_DLC -> {
+                    val source = external[index].second
+                    // Deferred packs are parsed and CRC-checked during export.
+                    if (mapping.multipart) verify(source in packed, R.string.error_missing_asset, source)
+                    else Rpf(workspace.asset(source), ::ngKeys).use { }
+                }
                 Step.BEGIN -> begin()
                 Step.OPEN_ROOT -> {
                     val (path, plan) = roots[index]

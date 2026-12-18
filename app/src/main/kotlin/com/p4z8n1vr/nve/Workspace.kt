@@ -15,32 +15,56 @@ internal class Workspace(val root: File) {
             block(file.fd, entries)
         }
 
-    fun mapping(oiv: File): Mapping = withOiv(oiv) { fd, entries ->
-        val assembly = entries.single { it.path.equals("assembly.xml", true) }
-        Mapping.read(NativeArchive.extractOiv(fd, assembly).inputStream())
+    fun mapping(files: List<File>): Mapping {
+        verify(files.size in 1..3, R.string.oiv_multiple)
+        return Mapping.read(files.associateWith { file ->
+            withOiv(file) { fd, entries ->
+                val assembly = entries.single { it.path.equals("assembly.xml", true) }
+                parseXml(NativeArchive.extractOiv(fd, assembly).inputStream())
+            }
+        })
     }
+
+    // Keep only ZIP metadata for Full DLCs until the native pipeline exports them.
+    data class PackedDlc(val file: File, val entry: OivEntry) {
+        fun unpack(dest: File) {
+            verify(entry.size <= dest.usableSpace, R.string.error_storage)
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { src ->
+                ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_WRITE_ONLY).use { out ->
+                    NativeArchive.extractOiv(src.fd, entry, out.fd)
+                }
+            }
+        }
+    }
+
     fun inputs(mapping: Mapping) = mapping.archives.keys.associateWith { contained(input,it) }
     fun asset(source: String): File {
         verify(source.startsWith("mod/"),R.string.error_unsupported_source, source)
         return contained(mod,source.removePrefix("mod/")).also { verify(it.isFile && it.canRead(),R.string.error_missing_asset, source) }
     }
-    fun extract(oiv: File, mapping: Mapping, log: (PatchText) -> Unit) {
-        // Extract the full content/mod tree; only mapped RPF assets are applied.
-        // Never follow archive paths outside the extraction directory.
-        val wanted = mapping.sources() + mapping.externalDlc.values
+    fun extract(mapping: Mapping, log: (PatchText) -> Unit): Map<String, PackedDlc> {
+        val deferred = linkedMapOf<String, PackedDlc>()
+        val direct = mapping.sources()
+        val wanted = direct + mapping.externalDlc.values
         verify(wanted.all { it.startsWith("mod/") },R.string.error_mod_payload)
         val temp=Files.createTempDirectory(root.toPath(),".mod-stage-").toFile()
         try {
-            withOiv(oiv) { fd, directory ->
+            for (oiv in mapping.installers) withOiv(oiv) { fd, directory ->
                 val entries = linkedMapOf<String, OivEntry>()
                 for (entry in directory) {
                     if (entry.path.startsWith("content/mod/", true))
                         verify(entries.putIfAbsent(key(entry.path), entry) == null, R.string.error_zip_duplicate, entry.path)
                 }
-                val referenced = wanted.associateBy { key("content/$it") }
+                val referenced = wanted.filter { mapping.owners.getValue(key(it)) == oiv }.associateBy { key("content/$it") }
                 verify(referenced.keys.all { it in entries }, R.string.error_oiv_assets, referenced.filterKeys { it !in entries }.values.joinToString())
                 for ((path, entry) in entries) {
+                    if (mapping.multipart && path !in referenced) continue
                     val source = referenced[path] ?: entry.path.substringAfter('/')
+                    if (mapping.multipart && source !in direct) {
+                        verify(entry.size in 16L..Rpf.LIMIT, R.string.error_zip_size, source)
+                        deferred[source] = PackedDlc(oiv, entry)
+                        continue
+                    }
                     verify(entry.size in 0L..Rpf.LIMIT, R.string.error_zip_size, source)
                     verify(entry.size <= root.usableSpace, R.string.error_storage)
                     val relative = source.substringAfter('/')
@@ -54,9 +78,17 @@ internal class Workspace(val root: File) {
                     }
                 }
             }
+            if (mapping.multipart) {
+                val sizes = deferred.values.map { it.entry.size }
+                val minimum = sizes.sum() + (sizes.maxOrNull() ?: 0L) + inputs(mapping).values.sumOf { it.length() }
+                verify(minimum <= root.usableSpace, R.string.error_full_storage, minimum, root.usableSpace)
+            }
             File(temp,".nve-generated").writeText("NVE Android\n")
             if(mod.exists()){verify(mod.isDirectory && File(mod,".nve-generated").isFile && mod.canonicalFile==File(root.canonicalFile,"mod"), R.string.error_unmanaged_mod);verify(mod.deleteRecursively(),R.string.error_replace_extraction)}
-            verify(temp.renameTo(mod),R.string.error_publish_mod);log(PatchText(R.string.log_extract, wanted.size))
+            verify(temp.renameTo(mod),R.string.error_publish_mod)
+            if (mapping.multipart) log(PatchText(R.string.log_full, direct.size, deferred.size, mapping.skippedShaders))
+            else log(PatchText(R.string.log_extract, wanted.size))
+            return deferred
         } finally { if(temp.exists())temp.deleteRecursively() }
     }
 }

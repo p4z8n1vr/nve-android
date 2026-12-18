@@ -40,12 +40,16 @@ internal data class Plan(
     fun sources(): Sequence<String> = adds.values.asSequence().map { it.source } + nested.values.asSequence().flatMap { it.sources() }
 }
 internal class Mapping private constructor(val edition: Int?) {
-    // Package metadata identifies the edition for display only. The assembly
-    // determines every archive, asset and registration, including future revisions.
+    val multipart get() = edition == R.string.edition_full
+    val installers = mutableListOf<File>()
+    val owners = linkedMapOf<String, File>()
+    var skippedShaders = 0
+        private set
     val hasRegistrations: Boolean get() = archives.values.any { it.registrations.isNotEmpty() }
 
     fun matches(other: Mapping): Boolean =
-        edition == other.edition && archives == other.archives && externalDlc == other.externalDlc
+        edition == other.edition && owners == other.owners && installers == other.installers &&
+            skippedShaders == other.skippedShaders && archives == other.archives && externalDlc == other.externalDlc
 
     val archives = linkedMapOf<String, Plan>()
     val externalDlc = linkedMapOf<String, String>()
@@ -83,17 +87,52 @@ internal class Mapping private constructor(val edition: Int?) {
             return bytes.toByteArray()
         }
 
-        fun read(input: InputStream): Mapping {
-            val root = parseXml(input)
-            verify(root.tagName == "package" && root.getAttribute("target") == "Five", R.string.error_assembly_game)
-            val name = root.elements().singleOrNull { it.tagName == "metadata" }
-                ?.elements()?.singleOrNull { it.tagName == "name" }?.textContent?.trim().orEmpty()
-            val edition = when (key(name)) {
+        private fun title(root: Element) = key(root.elements().singleOrNull { it.tagName == "metadata" }
+            ?.elements()?.singleOrNull { it.tagName == "name" }?.textContent?.trim().orEmpty())
+
+        fun read(manifests: Map<File, Element>): Mapping {
+            val parts = listOf("one", "two", "three").map { "naturalvision evolved - part $it" }
+            val ordered = manifests.entries.sortedBy { parts.indexOf(title(it.value)) }
+            val names = ordered.map { title(it.value) }
+            val full = names.any { it in parts }
+            if (full) {
+                verify(names == parts, R.string.error_full_parts)
+                val ids = ordered.map { key(it.value.getAttribute("id").trim()) }.distinct()
+                verify(ids.size == 1 && ids.first().isNotEmpty(), R.string.error_full_identity)
+            } else verify(ordered.size == 1, R.string.oiv_multiple)
+            val name = names.first()
+            val edition = when (name) {
+                parts.first() -> R.string.edition_full
                 "naturalvision lite", "naturalvision evolved - lite edition" -> R.string.edition_lite
                 "naturalvision evolved - classic edition" -> R.string.edition_classic
                 else -> null
             }
             val m = Mapping(edition)
+            for ((file, root) in ordered) {
+                verify(root.tagName == "package" && root.getAttribute("target") == "Five", R.string.error_assembly_game)
+                m.installers.add(file)
+                append(m, file, root)
+            }
+            // Parts Two and Three contain only DLCs. Resolve all references once.
+            m.archives.entries.removeAll { it.value.isEmpty() }
+            verify(m.archives.isNotEmpty(), R.string.error_no_operations)
+            for (p in m.archives.values) for (name in p.registrations)
+                verify(m.externalDlc.keys.any { it.equals("update/android/dlcpacks/$name/dlc.rpf", true) },
+                    R.string.error_unmatched_dlc, name)
+            if (full) {
+                val registered = m.archives.values.flatMap { it.registrations }.map(::key).toSet()
+                val exported = m.externalDlc.keys.map { key(it.split('/')[3]) }.toSet()
+                verify(registered == exported && registered.containsAll(listOf("nve", "nve_2", "nve_3")),
+                    R.string.error_full_identity)
+            }
+            return m
+        }
+
+        private fun append(m: Mapping, file: File, root: Element) {
+            fun claim(source: String) {
+                val owner = m.owners.putIfAbsent(key(source), file)
+                verify(owner == null || owner == file, R.string.error_mapping_conflict, source)
+            }
             val content = root.elements().singleOrNull { it.tagName == "content" }
                 ?: throw PatchFailure(PatchText(R.string.error_assembly_content))
             val ops = NativeArchive.operations(encode(content))
@@ -108,6 +147,11 @@ internal class Mapping private constructor(val edition: Int?) {
                 "add" -> {
                     val target = path()
                     val a = Add(path(), target)
+                    if (m.multipart && key(target).startsWith("common/shaders/")) {
+                        m.skippedShaders++
+                        continue
+                    }
+                    claim(a.source)
                     val old = stack.last().adds.putIfAbsent(key(target), a)
                     verify(old == null || old == a, R.string.error_mapping_conflict, target)
                 }
@@ -115,18 +159,12 @@ internal class Mapping private constructor(val edition: Int?) {
                 "external" -> {
                     val target = path()
                     verify(m.externalDlc.keys.none { it.equals(target, true) }, R.string.error_duplicate_dlc, target)
-                    m.externalDlc[target] = path()
+                    m.externalDlc[target] = path().also { claim(it) }
                 }
                 "ignore" -> Unit
                 else -> throw PatchFailure(PatchText(R.string.error_mapping_operation))
             }
             verify(stack.isEmpty(), R.string.error_mapping_plan)
-            m.archives.entries.removeAll { it.value.isEmpty() }
-            verify(m.archives.isNotEmpty(), R.string.error_no_operations)
-            for (p in m.archives.values) for (name in p.registrations)
-                verify(m.externalDlc.keys.any { it.equals("update/android/dlcpacks/$name/dlc.rpf", true) },
-                    R.string.error_unmatched_dlc, name)
-            return m
         }
     }
 }

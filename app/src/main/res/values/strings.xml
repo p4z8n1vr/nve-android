@@ -7,8 +7,8 @@
     <string name="refresh_files">Refresh files</string>
     <string name="oiv_missing">No installer found</string>
     <string name="oiv_unavailable">Installer unavailable</string>
-    <string name="oiv_multiple">Multiple OIV files: keep exactly one</string>
-    <string name="oiv_prompt">Add one .oiv to NVE-Android/</string>
+    <string name="oiv_multiple">Use one Classic or Lite OIV, or all three Full OIVs together.</string>
+    <string name="oiv_prompt">Place the installer files in NVE-Android/</string>
     <string name="edition_lite" translatable="false">NaturalVision Lite</string>
     <string name="edition_classic" translatable="false">NaturalVision Evolved Classic</string>
     <string name="confirm_archives_only">The patcher will extract the OIV to mod/ and write patched copies to output/. Original archives in input/ will stay intact. No external DLC packs will be exported. Raw PC resources may be incompatible with Fuzzy.</string>
@@ -26,7 +26,7 @@
     <string name="register_dlcs">Register exported DLCs</string>
     <string name="allow_raw">Allow raw PC RSC7 import</string>
     <string name="patch_files">Extract OIV &amp; patch RPFs</string>
-    <string name="instructions">Place one .oiv in NVE-Android/ and the required RPFs in input/. Keep output/ empty.</string>
+    <string name="instructions">Place one Classic or Lite OIV, or all three Full OIVs, in NVE-Android/. Put required RPFs in input/. Keep output/ empty.</string>
     <string name="confirm_title">Patch archive copies?</string>
     <string name="confirm_message">Original RPFs in input/ will not be modified. The OIV will be extracted to mod/. External DLCs will be repacked (x64 → android) into output/dlcpacks/. PC resources may not be compatible with Fuzzy. No format conversion is performed.</string>
     <string name="confirm_patch">Patch</string>
@@ -46,4 +46,11 @@
     <string name="patch_busy">Patching…</string>
     <string name="patch_done">Patch complete</string>
     <string name="patch_failed">Patch failed</string>
+    <string name="edition_full">NaturalVision Evolved Full</string>
+    <string name="full_ready">All 3 OIV parts detected</string>
+    <string name="confirm_full">Full is experimental. PC shaders and plugins are excluded. DLCs are unpacked one at a time and repacked in output/dlcpacks/. Keep all three OIVs in place until completion. Original RPFs in input/ remain unchanged. Raw PC resources may be incompatible.</string>
+    <string name="error_full_parts">Full requires Part One, Part Two and Part Three exactly once. Remove unrelated installers.</string>
+    <string name="error_full_identity">Mismatched Full package IDs or DLC registrations. Use all three parts from the same release.</string>
+    <string name="error_full_storage">Estimated space required for output and temporary DLC: %1$d bytes. Available: %2$d bytes.</string>
+    <string name="log_full">Full: 3 parts, %1$d extracted assets, %2$d DLCs queued, %3$d PC shader files excluded</string>
 </resources>

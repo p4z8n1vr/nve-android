@@ -26,7 +26,6 @@ class MainActivity : AppCompatActivity() {
     private val workspace = Workspace(File("/storage/emulated/0/NVE-Android"))
     private val worker = Executors.newSingleThreadExecutor()
     private var busy = false
-    private var selected: File? = null
     private var mapping: Mapping? = null
 
     private lateinit var binding: ActivityMainBinding
@@ -95,7 +94,7 @@ class MainActivity : AppCompatActivity() {
         binding.registerDlcs.isEnabled = !busy
         binding.allowRaw.isEnabled = !busy
         val plan = mapping
-        binding.patchFiles.isEnabled = !busy && access && selected != null && plan != null && runCatching {
+        binding.patchFiles.isEnabled = !busy && access && plan != null && runCatching {
             workspace.inputs(plan).values.all { it.isFile && it.canRead() } &&
                 workspace.output.listFiles()?.isEmpty() == true
         }.getOrDefault(false)
@@ -112,7 +111,6 @@ class MainActivity : AppCompatActivity() {
         binding.dlcSummary.visibility = View.GONE
         binding.registerDlcs.visibility = View.GONE
         binding.outputWarning.visibility = View.GONE
-        selected = null
         mapping = null
         binding.oivLabel.setText(R.string.oiv_unavailable)
         try {
@@ -122,17 +120,16 @@ class MainActivity : AppCompatActivity() {
             }
             workspace.initialize()
             val files = workspace.installers()
-            if (files.size != 1) {
+            if (files.isEmpty() || files.size > 3) {
                 binding.oivLabel.setText(if (files.isEmpty()) R.string.oiv_missing else R.string.oiv_multiple)
                 binding.archiveStatus.setText(R.string.oiv_prompt)
                 return
             }
-            val file = files.single()
-            val plan = workspace.mapping(file)
+            val plan = workspace.mapping(files)
             binding.installerName.setText(plan.edition ?: R.string.installer_generic)
-            binding.oivLabel.text = getString(R.string.oiv_file, file.name)
+            binding.oivLabel.text = if (plan.multipart) getString(R.string.full_ready)
+                else getString(R.string.oiv_file, files.single().name)
             showArchives(plan)
-            selected = file
             mapping = plan
         } catch (e: Exception) {
             binding.archiveStatus.text = getString(R.string.scan_error, e.describe(resources))
@@ -178,13 +175,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startPatch() {
-        val file = selected ?: return
         val plan = mapping ?: return
         val registerDlc = plan.hasRegistrations && binding.registerDlcs.isChecked
         val allowRaw = binding.allowRaw.isChecked
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.confirm_title)
-            .setMessage(if (plan.externalDlc.isEmpty()) R.string.confirm_archives_only else R.string.confirm_message)
+            .setMessage(when {
+                plan.multipart -> R.string.confirm_full
+                plan.externalDlc.isEmpty() -> R.string.confirm_archives_only
+                else -> R.string.confirm_message
+            })
             .setNegativeButton(R.string.cancel_patch, null)
             .setPositiveButton(R.string.confirm_patch) { _, _ ->
                 busy = true
@@ -195,17 +195,17 @@ class MainActivity : AppCompatActivity() {
                 binding.logTitle.setText(R.string.patch_busy)
                 scrollToLog()
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                worker.execute { patch(file, plan, registerDlc, allowRaw) }
+                worker.execute { patch(plan, registerDlc, allowRaw) }
             }
             .show()
     }
 
-    private fun patch(file: File, plan: Mapping, registerDlc: Boolean, allowRaw: Boolean) {
+    private fun patch(plan: Mapping, registerDlc: Boolean, allowRaw: Boolean) {
         var result = R.string.patch_failed
         try {
-            val fresh = workspace.mapping(file)
+            val fresh = workspace.mapping(workspace.installers())
             check(fresh.matches(plan)) { getString(R.string.oiv_changed) }
-            val output = Patcher.patch(file, fresh, workspace, registerDlc, allowRaw, reportStrings) {
+            val output = Patcher.patch(fresh, workspace, registerDlc, allowRaw, reportStrings) {
                 log(it.render(resources))
             }
             log(getString(R.string.patch_success, output.path))
